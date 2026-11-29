@@ -271,11 +271,6 @@ export function renderFormatSpec(ctx: SpecContext): string {
     ? "。メンバー: " + ctx.members.map((m) => `${m.name}（\`${m.folder}/\`）`).join("、")
     : "";
   out.push(`| メンバーの予定 | \`${folder}/Members/<名前>/${ctx.dateFormat}.md\`（メンバーごとに設定で変えられる） | 他の人の予定（同じ形式）${memberList} |`);
-  // レポートのファイル名は設定の日付形式によらず常に YYYY-MM-DD（main.ts の dateKey）
-  out.push(
-    `| プラグインの集計 | \`${folder}/Reports/日報 YYYY-MM-DD.md\`、\`${folder}/Reports/予実レポート YYYY-MM-DD.md\` | プラグインがタスクを集計して書き出した Markdown。**AI が読む入力として最も扱いやすい**。` +
-      "コマンド「日報（タスクの集計）をノートに書き出す（表示中の日）」「予実レポートを作成（表示中の週）」で書き出したときだけ存在する |"
-  );
   out.push(`| 日報 | \`${ctx.dailyReportFolder}/…${ctx.dateFormat}….md\` | AI などが書いた日報。プラグインは日付ヘッダーからこれを表示する（設定「日報のフォルダ」） |`);
   if (ctx.deletionLog) {
     out.push(`| 操作ログ | \`${folder}/Log.md\` | プラグインがタスクを削除したときの記録（日時・タイトル・元のノート）。「消えたタスク」が意図した削除だったかを確かめるのに使う |`);
@@ -349,8 +344,8 @@ export function renderFormatSpec(ctx: SpecContext): string {
   out.push("");
   out.push(
     "プロジェクトノート（`" + projects + "/` 直下の `.md`）の状態・期間・所属は **人が書く**（Bases の表、Task Manager Bases View のカンバン / タイムライン）。" +
-      "プラグインはこれらを読むだけで、書くのはタスク表（`<!-- dt-project-tasks -->` の中）を更新するときの進捗の集計値 " +
-      "`tasks_total` `tasks_done` `last_done` `next_task` だけ。property ごとに書き手は 1 つ。" +
+      "プラグインはこれらを読むだけで、プロジェクトノートには何も書かない。" +
+      "旧版が書いたタスク表（`<!-- dt-project-tasks -->` の中）と `tasks_total` `tasks_done` `last_done` `next_task` が残っていることがあるが、もう更新されない古い値なので読まない。" +
       "frontmatter に `status` だけが入った空のノート（Bases の「New item」で作ったもの）も正常なプロジェクトノートで、本文先頭の ID 行は要らない。"
   );
   out.push("");
@@ -361,11 +356,7 @@ export function renderFormatSpec(ctx: SpecContext): string {
       "プラグインは `完了`（前後の空白を除いて比較）だけを完了とみなし、他の値・未設定は進行中として扱う |"
   );
   out.push("| `start` | `YYYY-MM-DD` | 人 | 開始日 |");
-  out.push("| `due` | `YYYY-MM-DD` | 人 | 期日（パネルに出す。本文の `- 期日:` 行は読まない） |");
-  out.push("| `group` | 文字列 | 人 | グループ（パネルの区切り） |");
-  out.push("| `tasks_total` / `tasks_done` | 数値 | プラグイン | タスク表の件数と完了数（✅。持ち越し先で完了した ✅▶ も含む） |");
-  out.push("| `last_done` | `YYYY-MM-DD タスク名` | プラグイン | 最後に完了したタスク（無ければキーごと無い） |");
-  out.push("| `next_task` | `YYYY-MM-DD タスク名` | プラグイン | 未完了で日付がいちばん近いタスク（日付未定だけなら `未定 タスク名`） |");
+  out.push("| `due` | `YYYY-MM-DD` | 人 | 期日（本文の `- 期日:` 行は読まない） |");
   out.push("| `next` | 文字列 | 人 | 手で書く「次にやること」。プラグインは触らない |");
   out.push("");
 
@@ -377,7 +368,6 @@ export function renderFormatSpec(ctx: SpecContext): string {
   out.push("- `他者` は複数行あり得る。`相手 / 内容` で分ける");
   out.push("- `状態: 中断(理由)` の理由、`回答: 未` の質問、`期限` を過ぎた未完了は、日報で拾う候補");
   out.push("- `登録日` は Inbox に入れた日。滞留日数の計算に使う");
-  out.push("- 集計が目的なら、プラグインが書き出す `Reports/日報 …` の表を読む方が確実（同じデータから生成している）");
   out.push("");
 
   out.push("## 手で書くときの約束");

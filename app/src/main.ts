@@ -5,7 +5,6 @@ import {
   DayTimelineSettings,
   memberFolder,
   migrateSettings,
-  ticketUrl,
 } from "./settings";
 import { BlockTaskStore, INBOX_DATE, InboxStore, MemberStore, migrateNote } from "./store";
 import { RecurringModal } from "./recurring";
@@ -15,17 +14,8 @@ import { ReminderService, requestNotificationPermission } from "./notify";
 import type { Task } from "./model";
 import { normalizeBlockOptions, parseMetaLine, renderMetaLine } from "./markdown/blocks";
 import { renderFormatSpec, type SpecContext } from "./spec";
-import { addDays, dateKey, minutesToHHMM, nowMinutes, startOfDay, startOfWeek, stripTags } from "./util";
-import { buildDailyReport, buildWeeklyReport, type ReportDay } from "./report";
-import {
-  ProjectStore,
-  buildProgress,
-  buildTaskListSection,
-  summarize,
-  upsertTaskListSection,
-  type ProjectChild,
-  type ProjectSummary,
-} from "./project";
+import { dateKey, minutesToHHMM, nowMinutes, stripTags } from "./util";
+import { ProjectStore } from "./project";
 import { newBlockId } from "./markdown/id";
 import { DayTimelineView, PROJECT_HOVER_SOURCE, VIEW_TYPE_DAY_TIMELINE } from "./view";
 
@@ -99,11 +89,6 @@ export default class DayTimelinePlugin extends Plugin {
       "timeline-cycle-plan-actual",
       "タイムスケジュール: 表示を切り替える（予定だけ → 予定と実績 → 実績だけ）",
       (v) => v.cyclePlanActualMode()
-    );
-    viewCommand(
-      "timeline-projects-toggle-expand",
-      "タイムスケジュール: プロジェクトのツリーをすべて展開 / 閉じる",
-      (v) => v.toggleAllProjects()
     );
     viewCommand(
       "timeline-toggle-pane",
@@ -198,27 +183,6 @@ export default class DayTimelinePlugin extends Plugin {
       },
     });
 
-    // プロジェクト（ノートの状態は Bases など人が書く。プラグインはタスク表と進捗だけを書く）
-    this.addCommand({
-      id: "projects-update-notes",
-      name: "プロジェクトノートのタスク一覧を更新（すべて）",
-      checkCallback: (checking) => {
-        if (!this.projects) return false;
-        if (!checking) void this.updateAllProjectNotes();
-        return true;
-      },
-    });
-
-    // 予実レポート
-    this.addCommand({
-      id: "pa-report-week",
-      name: "予実レポートを作成（表示中の週）",
-      checkCallback: (checking) => {
-        if (!this.blockStore()) return false;
-        if (!checking) void this.createWeeklyReport();
-        return true;
-      },
-    });
     this.addCommand({
       id: "daily-report",
       name: "日報ノートを開く（表示中の日）",
@@ -228,16 +192,6 @@ export default class DayTimelinePlugin extends Plugin {
         return true;
       },
     });
-    this.addCommand({
-      id: "daily-report-note",
-      name: "日報（タスクの集計）をノートに書き出す（表示中の日）",
-      checkCallback: (checking) => {
-        if (!this.blockStore()) return false;
-        if (!checking) void this.createDailyReport(this.getTimelineView()?.getDate() ?? new Date());
-        return true;
-      },
-    });
-
     // 保存形式の仕様書（AI の指示書から参照させる）
     this.addCommand({
       id: "export-format-spec",
@@ -251,32 +205,6 @@ export default class DayTimelinePlugin extends Plugin {
     });
 
     this.addSettingTab(new DayTimelineSettingTab(this.app, this));
-  }
-
-  /**
-   * 表示中の日を含む週の予実レポートを Markdown で書き出して開く。
-   * 出力先: <フォルダ>/Reports/予実レポート YYYY-MM-DD.md（週の初めの日付。既にあれば上書き）
-   */
-  async createWeeklyReport(): Promise<void> {
-    const store = this.blockStore();
-    if (!store) return;
-    try {
-      const base = this.getTimelineView()?.getDate() ?? startOfDay(new Date());
-      const start = startOfWeek(startOfDay(base), this.settings.weekStart);
-      const days: ReportDay[] = [];
-      for (let i = 0; i < 7; i++) {
-        const date = addDays(start, i);
-        days.push({ date, tasks: (await store.load(date)).tasks });
-      }
-      const content = buildWeeklyReport(days, {
-        ticketUrlOf: (tracker, id) => ticketUrl(this.settings.trackers, tracker, id),
-      });
-      const path = await this.writeReport(`予実レポート ${dateKey(start)}.md`, content);
-      new Notice(`予実レポートを作成しました: ${path}`);
-    } catch (e) {
-      console.error(e);
-      new Notice("予実レポートを作成できませんでした: " + String(e));
-    }
   }
 
   /**
@@ -309,39 +237,17 @@ export default class DayTimelinePlugin extends Plugin {
 
   /**
    * その日の日報ノート（設定「日報のフォルダ」にあるもの）を開く（日付ヘッダーの日付のクリック / コマンド）。
-   * 無い日は案内だけ出す（集計はコマンド「日報（タスクの集計）をノートに書き出す」で作れる）
+   * 無い日は案内だけ出す
    */
   async openDailyReport(date: Date): Promise<void> {
     const file = this.findDailyNote(date);
     if (!file) {
       new Notice(
-        `${moment(date).format("M月D日")} の日報ノートは「${this.dailyReportFolder()}」にありません。` +
-          "タスクの集計はコマンド「日報（タスクの集計）をノートに書き出す」で作れます"
+        `${moment(date).format("M月D日")} の日報ノートは「${this.dailyReportFolder()}」にありません`
       );
       return;
     }
     await this.app.workspace.getLeaf("tab").openFile(file);
-  }
-
-  /**
-   * その日の日報を Markdown で書き出して開く（日報のポップアップの「ノートに書き出す」）。
-   * 出力先: <フォルダ>/Reports/日報 YYYY-MM-DD.md（既にあれば上書き）
-   */
-  async createDailyReport(date: Date): Promise<void> {
-    const store = this.blockStore();
-    if (!store) return;
-    const day = startOfDay(date);
-    try {
-      const content = buildDailyReport(
-        { date: day, tasks: (await store.load(day)).tasks },
-        { ticketUrlOf: (tracker, id) => ticketUrl(this.settings.trackers, tracker, id) }
-      );
-      const path = await this.writeReport(`日報 ${dateKey(day)}.md`, content);
-      new Notice(`日報を作成しました: ${path}`);
-    } catch (e) {
-      console.error(e);
-      new Notice("日報を作成できませんでした: " + String(e));
-    }
   }
 
   /**
@@ -387,14 +293,6 @@ export default class DayTimelinePlugin extends Plugin {
       deletionLog: s.deletionLog,
       generatedAt: moment().format("YYYY-MM-DD HH:mm"),
     };
-  }
-
-  /**
-   * レポートのノートを <フォルダ>/Reports/ に書いて開く（既にあれば中身を差し替える）。
-   * 書いたノートのパスを返す
-   */
-  private writeReport(name: string, content: string): Promise<string> {
-    return this.writeNote("Reports", name, content);
   }
 
   /**
@@ -619,142 +517,9 @@ export default class DayTimelinePlugin extends Plugin {
 
   // ---------- プロジェクト（大きなタスク） ----------
 
-  /**
-   * ノートのパスがどのストアの日付ノート（または Inbox）かを判定する。
-   * プロジェクトの子タスク集めに使う
-   */
-  private resolveTaskNote(
-    path: string
-  ): { store: BlockTaskStore; date: Date; owner: string | null; inbox: boolean } | null {
-    const inbox = this.inbox;
-    if (inbox && path === inbox.pathFor(INBOX_DATE)) {
-      return { store: inbox, date: INBOX_DATE, owner: null, inbox: true };
-    }
-    // メンバーのフォルダの方が深いので先に判定する
-    for (const [id, st] of this.memberStores) {
-      const d = st.dateFromPath(path);
-      if (d) return { store: st, date: d, owner: id, inbox: false };
-    }
-    const main = this.blockStore();
-    if (main) {
-      const d = main.dateFromPath(path);
-      if (d) return { store: main, date: d, owner: null, inbox: false };
-    }
-    return null;
-  }
-
-  /**
-   * 各プロジェクトに結びついた子タスクを集める。
-   * Obsidian のリンク索引（resolvedLinks）でプロジェクトノートにリンクしている
-   * ノートだけを調べるので、保管庫全体は走査しない
-   */
-  async projectSummaries(): Promise<ProjectSummary[]> {
-    const projects = this.projects;
-    if (!projects || !this.blockStore()) return [];
-    const refs = projects.list();
-    if (!refs.length) return [];
-    const byPath = new Map(refs.map((r) => [r.linktext + ".md", r]));
-    const children = new Map<string, ProjectChild[]>();
-    for (const key of byPath.keys()) children.set(key, []);
-
-    const links = this.app.metadataCache.resolvedLinks;
-    for (const [sourcePath, targets] of Object.entries(links)) {
-      if (!Object.keys(targets).some((t) => byPath.has(t))) continue;
-      const src = this.resolveTaskNote(sourcePath);
-      if (!src) continue;
-      let tasks;
-      try {
-        tasks = (await src.store.load(src.date)).tasks;
-      } catch (e) {
-        console.error(e);
-        continue;
-      }
-      for (const task of tasks) {
-        if (!task.project) continue;
-        // 短い書き方（[[環境構築]] など）も Obsidian のリンク解決に合わせる
-        const dest = this.app.metadataCache.getFirstLinkpathDest(task.project, sourcePath);
-        const key = dest?.path ?? task.project + ".md";
-        const bucket = children.get(key);
-        if (!bucket) continue;
-        bucket.push({
-          date: src.inbox ? null : src.date,
-          path: sourcePath,
-          task,
-          owner: src.owner,
-        });
-      }
-    }
-    const sums = refs.map((r) => summarize(r, children.get(r.linktext + ".md") ?? []));
-    // プロジェクト自身の完了と期日・チケット・ドキュメントはノートを読んで判定する
-    // （書き込み直後のキャッシュ遅れを避ける）
-    await Promise.all(
-      sums.map(async (s) => {
-        try {
-          const st = await projects.selfState(s.ref.linktext);
-          s.done = st?.done === true;
-          s.fields = st?.fields;
-        } catch (e) {
-          console.error(e);
-        }
-      })
-    );
-    return sums;
-  }
-
-  /** 1つのプロジェクトの集計（見つからなければ null） */
-  async projectSummary(linktext: string): Promise<ProjectSummary | null> {
-    const all = await this.projectSummaries();
-    return all.find((s) => s.ref.linktext === linktext) ?? null;
-  }
-
-  /** プロジェクトノートの「タスク」セクション（自動更新）を書き換え、進捗を frontmatter に書く */
-  async updateProjectNote(linktext: string): Promise<boolean> {
-    const file = this.app.vault.getAbstractFileByPath(linktext + ".md");
-    if (!(file instanceof TFile)) return false;
-    const sum = await this.projectSummary(linktext);
-    await this.writeProjectNote(file, sum?.children ?? []);
-    return true;
-  }
-
-  /**
-   * タスク表（dt-project-tasks）を差し替え、同じノートの frontmatter に進捗
-   * （tasks_total / tasks_done / last_done / next_task）を書く。状態（status など）には触らない
-   */
-  private async writeProjectNote(file: TFile, children: ProjectChild[]): Promise<void> {
-    const section = buildTaskListSection(children);
-    await this.app.vault.process(file, (c) => upsertTaskListSection(c, section));
-    try {
-      await this.projects.writeProgress(file.path.replace(/\.md$/, ""), buildProgress(children));
-    } catch (e) {
-      console.error(e); // 進捗の書き込みに失敗してもタスク表の更新は済んでいる
-    }
-  }
-
-  /** プロジェクトノートを（タスク一覧を最新にしてから）開く */
+  /** プロジェクトノートを開く */
   async openProject(linktext: string): Promise<void> {
-    const projects = this.projects;
-    if (!projects) return;
-    try {
-      await this.updateProjectNote(linktext);
-    } catch (e) {
-      console.error(e); // 一覧の更新に失敗しても開くのは続ける
-    }
-    await projects.open(linktext);
-  }
-
-  /** すべてのプロジェクトノートのタスク一覧を更新する */
-  async updateAllProjectNotes(): Promise<void> {
-    const projects = this.projects;
-    if (!projects) return;
-    const summaries = await this.projectSummaries();
-    let n = 0;
-    for (const s of summaries) {
-      const file = this.app.vault.getAbstractFileByPath(s.ref.linktext + ".md");
-      if (!(file instanceof TFile)) continue;
-      await this.writeProjectNote(file, s.children);
-      n++;
-    }
-    new Notice(`${n} 件のプロジェクトノートのタスク一覧を更新しました`);
+    await this.projects?.open(linktext);
   }
 
   // ---------- 実績の計測（ストップウォッチ） ----------

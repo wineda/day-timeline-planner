@@ -134,21 +134,6 @@
   color: var(--text-on-accent);
 }
 
-/* 表示範囲（3日・週）の予実合計（ツールバーの日付ラベルの隣） */
-.dt-range-total {
-  display: none;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.dt-range-total.is-visible {
-  display: inline-block;
-}
-
 /* 狭い画面で日/3日/週/月 のセグメントの代わりに出す切替ボタン。
    TickTick 風にアイコンだけの枠なしボタンにする（いまの単位はメニュー内のチェックと
    画面の列の並びで分かる） */
@@ -577,105 +562,6 @@
   background: var(--background-modifier-border);
 }
 
-/* ---------- プロジェクトのセクションの中身 ---------- */
-.dt-projects {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-}
-.dt-projects-list {
-  padding: 6px 6px 8px;
-}
-/* グループの見出し行（frontmatter の group で分けたプロジェクトの区切り） */
-.dt-project-group {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 4px 2px;
-  border-radius: var(--radius-s);
-  cursor: pointer;
-  user-select: none;
-  color: var(--text-muted);
-}
-.dt-project-group:hover {
-  background: var(--background-modifier-hover);
-}
-/* グループのアイコン（Lucide の svg か、絵文字などのテキスト） */
-.dt-project-group-icon {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  font-size: 0.85em;
-  line-height: 1;
-}
-.dt-project-group-icon svg {
-  width: 14px;
-  height: 14px;
-}
-.dt-project-group-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-ui-small);
-  font-weight: 600;
-}
-.dt-project-group-count {
-  flex: 0 0 auto;
-  font-size: 0.72em;
-  font-variant-numeric: tabular-nums;
-}
-.dt-project-group-items {
-  margin-left: 8px;
-}
-/* 設定「プロジェクトのグループ」のアイコンプレビューと入力欄 */
-.dt-group-order-row .dt-group-icon-preview {
-  display: inline-flex;
-  align-items: center;
-  margin-right: 6px;
-  vertical-align: -2px;
-}
-.dt-group-order-row .dt-group-icon-preview svg {
-  width: 16px;
-  height: 16px;
-}
-.dt-group-order-row .dt-group-icon-input {
-  width: 150px;
-}
-.dt-project-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 4px;
-  border-radius: var(--radius-s);
-  cursor: grab;
-  user-select: none;
-}
-.dt-project-row:hover {
-  background: var(--background-modifier-hover);
-}
-.dt-project-row.is-dragging {
-  opacity: 0.5;
-}
-.dt-project-chevron {
-  display: flex;
-  align-items: center;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.dt-project-chevron svg {
-  width: 14px;
-  height: 14px;
-}
-.dt-project-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-ui-small);
-}
 /* プロジェクト名の Ctrl/Cmd + クリックで出すプロジェクトノートのプレビュー（ページプレビューのポップアップ）。
    ノートのタスク一覧（表）やメモが読みやすいよう、通常のプレビュー（既定 450×400px）より一回り大きくする。
    クラスは view.ts の ProjectHoverParent がポップアップに付ける（タスクブロックのプレビューは対象外） */
@@ -683,80 +569,7 @@
   --popover-width: 640px;
   --popover-height: 560px;
 }
-.dt-project-stats {
-  flex: 0 0 auto;
-  font-size: 0.72em;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* プロジェクト自身の期日（frontmatter の due）・チケット（ノートの「- チケット: 」行） */
-.dt-project-due,
-.dt-project-ticket {
-  flex: 0 0 auto;
-  font-size: 0.72em;
-  color: var(--text-muted);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  padding: 0 4px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.5;
-}
-/* 期日を過ぎたプロジェクト */
-.dt-project-due.is-overdue {
-  color: var(--color-red, #c04545);
-  border-color: color-mix(in srgb, var(--color-red, #c04545) 60%, transparent);
-}
-.dt-project-ticket.is-linked {
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.dt-project-ticket.is-linked:hover {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
-}
-/* プロジェクトのドキュメント（展開したとき子タスクの上に並ぶチップ） */
-.dt-project-docs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 2px 0 4px;
-}
-.dt-project-doc {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  max-width: 100%;
-  padding: 0 6px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-l);
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.dt-project-doc:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-.dt-project-doc-icon {
-  display: flex;
-}
-.dt-project-doc-icon svg {
-  width: 12px;
-  height: 12px;
-}
-.dt-project-doc-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dt-project-children {
-  margin: 0 0 4px 16px;
-  border-left: 1px solid var(--background-modifier-border);
-  padding-left: 6px;
-}
+
 .dt-project-child {
   display: flex;
   align-items: center;
@@ -782,23 +595,6 @@
   flex: 0 0 auto;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-}
-/* 子タスクのタグ: タイムラインと同じ色の均一な枠と文字（日付バッジと同じ形。塗りつぶし・帯は付けない） */
-.dt-project-child-tag {
-  flex: 0 1 auto;
-  max-width: 40%;
-  padding: 0 4px;
-  border: 1px solid var(--dt-chip-color, var(--text-faint));
-  border-radius: var(--radius-s);
-  color: var(--dt-chip-color, var(--text-muted));
-  font-size: 0.9em;
-  line-height: 1.5;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dt-project-child.is-done .dt-project-child-tag {
-  opacity: 0.6;
 }
 
 /* 本日・日時が決まっていない子タスク: 枠付きのバッジ（塗りつぶすと目に付きすぎるので枠 + 色文字） */
@@ -1287,32 +1083,6 @@
 .dt-day-header.is-saturday .dt-day-header-dow,
 .dt-day-header.is-saturday .dt-day-header-num {
   color: var(--color-blue);
-}
-/* 日付ヘッダーの予実合計。背景のピルやバーは付けず、実績と差異「14.1 +1.6」を
-   小さな1行で出すだけ（超過は赤）。予定の時間そのものは幅を取るので出さない */
-.dt-day-total {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  column-gap: 5px;
-  max-width: 100%;
-  min-width: 0;
-  white-space: nowrap;
-  font-size: 0.72em;
-  line-height: 1.2;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.dt-day-total .dt-day-total-act {
-  color: var(--text-normal);
-  font-weight: 600;
-  font-size: 1.1em;
-}
-.dt-day-total .dt-day-total-diff {
-  font-size: 0.9em;
-}
-.dt-day-total .dt-day-total-diff.is-over {
-  color: var(--color-red);
 }
 
 .dt-day-header.is-other-month .dt-day-header-num {
@@ -3631,15 +3401,6 @@ body.is-mobile .dt-event:not(.is-short):not(.is-tiny) .dt-event-resize::after {
   background: color-mix(in srgb, currentColor 45%, transparent);
 }
 
-/* 狭い画面: ツールバーを TickTick 風のシンプルなヘッダーにする。
-   左にタイムライン ⇄ パネルの切替と「9月」の月タイトル、右にアイコンだけを並べ、
-   ◀ ▶ の矢印は出さない（前後へは横スワイプで移動する）。折り返すと（文字数で折り返し
-   位置が変わり）ヘッダーの高さも中身の並びもその都度変わっていたので、折り返さず、
-   あふれるときはタイトルとチップを「…」で詰める。
-   範囲の予実合計は出さず、＋は右下の FAB に置き換える */
-.dt-view.is-narrow .dt-range-total {
-  display: none;
-}
 .dt-view.is-narrow .dt-toolbar-add {
   display: none;
 }
@@ -3814,13 +3575,6 @@ body.is-mobile .dt-section-title {
 body.is-mobile .dt-inbox-chip {
   font-size: var(--font-ui-small);
 }
-/* 予実合計・プロジェクトの集計などの補足の数字も読めるサイズまで上げる */
-body.is-mobile .dt-day-total,
-body.is-mobile .dt-project-stats,
-body.is-mobile .dt-project-ticket,
-body.is-mobile .dt-project-group-count {
-  font-size: 0.8em;
-}
 
 /* スマホの日付ヘッダー: デスクトップと同じく曜日・日付を1行ずつ中央揃えで縦に積み、
    列が狭いぶん文字と余白を一段小さくする。予実の数字も一段小さく */
@@ -3840,14 +3594,6 @@ body.is-phone .dt-day-header-num {
   height: 22px;
   line-height: 22px;
   font-size: 13px;
-}
-/* 狭い列でも「14.1 +1.6」が1行に収まるよう、実績の文字を差異と同じ大きさにして間を詰める */
-body.is-phone .dt-day-total {
-  font-size: 0.66em;
-  column-gap: 2px;
-}
-body.is-phone .dt-day-total .dt-day-total-act {
-  font-size: 1em;
 }
 
 /* 週表示は 7 列で 1 マスが狭いので、上の基準サイズ引き上げの対象から
@@ -4061,44 +3807,5 @@ body.is-mobile .modal.dt-modal .modal-content {
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-}
-
-/* プロジェクト一覧の絞り込み（すべて / 本日）。よく使うので ⋮ メニューではなく一覧の上に出す */
-.dt-projects-filter {
-  display: flex;
-  gap: 4px;
-  padding: 4px 4px 2px;
-}
-.dt-projects-filter-chip {
-  flex: 1 1 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 8px;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--text-muted);
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 11px;
-  box-shadow: none;
-  cursor: pointer;
-}
-.dt-projects-filter-chip:hover {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
-}
-.dt-projects-filter-chip.is-active {
-  color: var(--text-on-accent);
-  background: var(--interactive-accent);
-  border-color: var(--interactive-accent);
-  font-weight: 600;
-}
-.dt-projects-filter-count {
-  font-size: 10px;
-  opacity: 0.8;
-  font-variant-numeric: tabular-nums;
 }
 

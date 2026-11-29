@@ -1,6 +1,6 @@
 ---
-format_version: "3.0"
-plugin_version: "3.0.0"
+format_version: "3.1"
+plugin_version: "3.1.0"
 generated_by: Day Timeline Planner
 ---
 
@@ -19,7 +19,6 @@ Day Timeline Planner（Obsidian プラグイン）がタスクを保存すると
 | Inbox | `Timeline/Inbox.md` | 日付を決めていないタスク（同じ形式。`登録日` 付き） |
 | プロジェクトノート | `Timeline/Projects/<名前>.md` | 大きなタスク。日付ノートのタスクが `プロジェクト` 行でここへリンクする |
 | メンバーの予定 | `Timeline/Members/<名前>/YYYY-MM-DD.md`（メンバーごとに設定で変えられる） | 他の人の予定（同じ形式） |
-| プラグインの集計 | `Timeline/Reports/日報 YYYY-MM-DD.md`、`Timeline/Reports/予実レポート YYYY-MM-DD.md` | プラグインがタスクを集計して書き出した Markdown。**AI が読む入力として最も扱いやすい**。コマンド「日報（タスクの集計）をノートに書き出す（表示中の日）」「予実レポートを作成（表示中の週）」で書き出したときだけ存在する |
 | 日報 | `daily/…YYYY-MM-DD….md` | AI などが書いた日報。プラグインは日付ヘッダーからこれを表示する（設定「日報のフォルダ」） |
 | 操作ログ | `Timeline/Log.md` | プラグインがタスクを削除したときの記録（日時・タイトル・元のノート）。「消えたタスク」が意図した削除だったかを確かめるのに使う |
 
@@ -124,17 +123,13 @@ Day Timeline Planner（Obsidian プラグイン）がタスクを保存すると
 
 ## プロジェクトノートの frontmatter
 
-プロジェクトノート（`Timeline/Projects/` 直下の `.md`）の状態・期間・所属は **人が書く**（Bases の表、Task Manager Bases View のカンバン / タイムライン）。プラグインはこれらを読むだけで、書くのはタスク表（`<!-- dt-project-tasks -->` の中）を更新するときの進捗の集計値 `tasks_total` `tasks_done` `last_done` `next_task` だけ。property ごとに書き手は 1 つ。frontmatter に `status` だけが入った空のノート（Bases の「New item」で作ったもの）も正常なプロジェクトノートで、本文先頭の ID 行は要らない。
+プロジェクトノート（`Timeline/Projects/` 直下の `.md`）の状態・期間・所属は **人が書く**（Bases の表、Task Manager Bases View のカンバン / タイムライン）。プラグインはこれらを読むだけで、プロジェクトノートには何も書かない。旧版が書いたタスク表（`<!-- dt-project-tasks -->` の中）と `tasks_total` `tasks_done` `last_done` `next_task` が残っていることがあるが、もう更新されない古い値なので読まない。frontmatter に `status` だけが入った空のノート（Bases の「New item」で作ったもの）も正常なプロジェクトノートで、本文先頭の ID 行は要らない。
 
 | property | 型 | 書き手 | 意味 |
 |---|---|---|---|
 | `status` | 文字列。`未着手` / `着手` / `完了`（カンバンの列名と同じ。将来増えることがある） | 人 | **状態の正**。プラグインは `完了`（前後の空白を除いて比較）だけを完了とみなし、他の値・未設定は進行中として扱う |
 | `start` | `YYYY-MM-DD` | 人 | 開始日 |
-| `due` | `YYYY-MM-DD` | 人 | 期日（パネルに出す。本文の `- 期日:` 行は読まない） |
-| `group` | 文字列 | 人 | グループ（パネルの区切り） |
-| `tasks_total` / `tasks_done` | 数値 | プラグイン | タスク表の件数と完了数（✅。持ち越し先で完了した ✅▶ も含む） |
-| `last_done` | `YYYY-MM-DD タスク名` | プラグイン | 最後に完了したタスク（無ければキーごと無い） |
-| `next_task` | `YYYY-MM-DD タスク名` | プラグイン | 未完了で日付がいちばん近いタスク（日付未定だけなら `未定 タスク名`） |
+| `due` | `YYYY-MM-DD` | 人 | 期日（本文の `- 期日:` 行は読まない） |
 | `next` | 文字列 | 人 | 手で書く「次にやること」。プラグインは触らない |
 
 ## 読むときの約束（AI 向け）
@@ -145,7 +140,6 @@ Day Timeline Planner（Obsidian プラグイン）がタスクを保存すると
 - `他者` は複数行あり得る。`相手 / 内容` で分ける
 - `状態: 中断(理由)` の理由、`回答: 未` の質問、`期限` を過ぎた未完了は、日報で拾う候補
 - `登録日` は Inbox に入れた日。滞留日数の計算に使う
-- 集計が目的なら、プラグインが書き出す `Reports/日報 …` の表を読む方が確実（同じデータから生成している）
 
 ## 手で書くときの約束
 

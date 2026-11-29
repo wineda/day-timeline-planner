@@ -1,33 +1,18 @@
 /**
- * タイムラインビューの左サイドバー（パネル）: 「Inbox・時刻なし」の一覧、プロジェクトのツリー、本日のサマリー。
+ * タイムラインビューの左サイドバー（パネル）: 「Inbox・時刻なし」の一覧と本日のサマリー。
  * DayTimelineView のミックスイン（view.ts の末尾で合成）。this はビュー自身
  */
-import { Menu, Notice, moment, setIcon } from "obsidian";
-import { Task, isScheduled, stepProgress } from "./model";
+import { Notice, moment, setIcon } from "obsidian";
+import { Task, isScheduled } from "./model";
 import { TaskModal } from "./modal";
-import type { TicketRef } from "./markdown/blocks";
-import {
-  groupProjects,
-  isChildSettled,
-  projectDisplayName,
-  renderGroupIcon,
-  type ProjectChild,
-  type ProjectDoc,
-  type ProjectFields,
-  type ProjectGroup,
-  type ProjectSummary,
-} from "./project";
+import { projectDisplayName } from "./project";
 import { iconName } from "./icons";
-import type { MenuLike } from "./dropdown";
-import { colorForTags, ticketUrl, type ProjectsFilter } from "./settings";
 import { INBOX_DATE } from "./store";
 import {
   addDays,
   clamp,
   dateKey,
   errorText,
-  isSameDay,
-  isToday,
   minutesToHHMM,
   nowMinutes,
   startOfDay,
@@ -47,22 +32,9 @@ import {
 } from "./view-shared";
 
 export class SidebarMixin {
-  /** Inbox パネルに出すタスク: 未完了のもののうち、プロジェクト付きでないもの
-   *（プロジェクト付きはプロジェクトパネル側に出る。完了してもノートには残る）。
-   * ただし、そのプロジェクトがパネルに出ていない（完了済み・ノートが見つからない・
-   * パネル非表示）タスクは、どこにも表示されず行方不明になるので Inbox 側に出す */
+  /** Inbox パネルに出すタスク: 未完了のもの（完了してもノートには残る） */
   inboxVisible(this: DayTimelineView, tasks: Task[]): Task[] {
-    return tasks.filter((t) => !t.done && (!t.project || !this.projectPanelShows(t.project)));
-  }
-
-  /** そのプロジェクトリンクが、プロジェクトパネルに進行中の行として出ているか */
-  projectPanelShows(this: DayTimelineView, linktext: string): boolean {
-    if (!this.plugin.projects || !this.plugin.settings.showProjects) return false;
-    const src = this.plugin.inbox?.pathFor(INBOX_DATE) ?? "";
-    // プロジェクトの集計（projectSummaries）と同じ方法でリンク先を解決して照合する
-    const dest = this.app.metadataCache.getFirstLinkpathDest(linktext, src);
-    const key = dest?.path ?? linktext + ".md";
-    return this.projectData.some((s) => !s.done && s.ref.linktext + ".md" === key);
+    return tasks.filter((t) => !t.done);
   }
 
   /** Inbox だけ読み直す（コマンドから追加したときなど） */
@@ -76,7 +48,7 @@ export class SidebarMixin {
   }
 
   /**
-   * 左サイドバーのパネル。上から「Inbox・時刻なし」の一覧、プロジェクトのツリー、本日のサマリー。
+   * 左サイドバーのパネル。上から「Inbox・時刻なし」の一覧、本日のサマリー。
    * タブは無く、セクションごとに見出しのクリックで畳める（記憶される）
    */
   renderInbox(this: DayTimelineView): void {
@@ -86,10 +58,9 @@ export class SidebarMixin {
     const showInbox = !!inbox && s.showInbox;
     const reschedule = this.rescheduleGroups(); // 設定「時刻なしのタスクを一覧に出す」がオフなら空
     const showTasks = showInbox || s.showUnscheduledTray;
-    const showProjects = !!this.plugin.projects && s.showProjects;
     // 本日のサマリーは一番下に常に出す（他が無くても、これだけでパネルを出す）
     const showSummary = s.showTodaySummary && !!this.plugin.blockStore();
-    const visible = showTasks || showProjects || showSummary;
+    const visible = showTasks || showSummary;
     this.summaryEl = null;
     this.inboxEl.toggleClass("is-visible", visible);
     // 狭い画面の切替ボタンは、パネルに出すものがあるときだけ出す
@@ -105,7 +76,6 @@ export class SidebarMixin {
     const inboxTasks = showInbox ? this.inboxTasks : [];
     const waiting = reschedule.reduce((n, g) => n + g.tasks.length, 0) + inboxTasks.length;
     const overdue = reschedule.some((g) => g.date < today);
-    const activeProjects = this.projectData.filter((x) => !x.done);
 
     // 狭い画面でパネルを全面表示しているときは、畳まず幅も固定しない
     const narrowPanel = this.isNarrow && this.narrowPane === "panel";
@@ -185,27 +155,6 @@ export class SidebarMixin {
         },
       });
       if (sec) this.renderTaskList(sec, reschedule, inboxTasks);
-      lead = undefined;
-    }
-    if (showProjects) {
-      const sec = this.renderSection(body, {
-        title: "プロジェクト",
-        count: activeProjects.length,
-        collapsed: s.sidebarProjectsCollapsed,
-        tip: "進行中のプロジェクト。⋮ から展開・完了済みの表示切替・ノートのタスク一覧の更新",
-        onToggle: () => {
-          s.sidebarProjectsCollapsed = !s.sidebarProjectsCollapsed;
-          void this.plugin.persistSettings();
-          this.renderInbox();
-        },
-        lead,
-        actions: (host) => {
-          this.menuButton(host, "プロジェクトのメニュー", (menu) =>
-            this.buildProjectsMenu(menu, activeProjects)
-          );
-        },
-      });
-      if (sec) this.renderProjects(sec, activeProjects);
       lead = undefined;
     }
     if (lead) {
@@ -362,7 +311,7 @@ export class SidebarMixin {
       chip.createSpan({ cls: "dt-project-child-date is-undated", text: "未定" });
       chip.createSpan({ cls: "dt-tray-title", text: this.displayTitle(t) });
       if (t.project) {
-        // プロジェクトがパネルに出ていない（完了済み・見つからない）ため Inbox に出ているタスク
+        // プロジェクトへのリンク
         const link = t.project;
         const badge = chip.createSpan({ cls: "dt-inbox-project", text: projectDisplayName(link) });
         // クリックでノートを開く。Ctrl/Cmd + クリックならポップアップでプレビュー
@@ -485,495 +434,6 @@ export class SidebarMixin {
         onCancel: () => this.applySidebarWidth(this.plugin.settings.sidebarWidth),
       });
     });
-  }
-
-  /** 進行中のプロジェクトがすべて展開されているか */
-  areAllProjectsExpanded(this: DayTimelineView): boolean {
-    const active = this.projectData.filter((s) => !s.done);
-    return active.length > 0 && active.every((s) => this.expandedProjects.has(s.ref.linktext));
-  }
-
-  /** プロジェクトのツリーをまとめて展開 / 閉じる（パネルのボタン・コマンドから） */
-  setAllProjectsExpanded(this: DayTimelineView, expand: boolean): void {
-    if (expand) {
-      for (const s of this.projectData) {
-        if (!s.done) this.expandedProjects.add(s.ref.linktext);
-      }
-      // 畳んだグループの中のプロジェクトも見えるように、グループも開く
-      this.collapsedGroups.clear();
-    } else {
-      this.expandedProjects.clear();
-    }
-    this.renderInbox();
-  }
-
-  /** すべて展開 ⇄ すべて閉じるを切り替える（コマンド用） */
-  toggleAllProjects(this: DayTimelineView): void {
-    this.setAllProjectsExpanded(!this.areAllProjectsExpanded());
-  }
-
-  setProjectsFilter(this: DayTimelineView, f: ProjectsFilter): void {
-    if (this.plugin.settings.projectsFilter === f) return;
-    this.plugin.settings.projectsFilter = f;
-    void this.plugin.persistSettings();
-    this.renderInbox();
-  }
-
-  /** そのプロジェクトに今日のタスク（自分・メンバー問わず）があるか。
-   * 持ち越し済み [>] は別の日へ送った記録なので、今日のタスクには数えない */
-  projectHasToday(this: DayTimelineView, sum: ProjectSummary): boolean {
-    const today = startOfDay(new Date());
-    return sum.children.some(
-      (c) => c.date !== null && isSameDay(c.date, today) && !c.task.forwarded
-    );
-  }
-
-  /** プロジェクトのパネルのヘッダー（⋮）から開くメニュー。active は進行中のプロジェクト */
-  buildProjectsMenu(this: DayTimelineView, menu: MenuLike, active: ProjectSummary[]): void {
-    if (active.length) {
-      const allExpanded = this.areAllProjectsExpanded();
-      menu.addItem((i) =>
-        i
-          .setTitle(allExpanded ? "すべてのプロジェクトを閉じる" : "すべてのプロジェクトを展開")
-          .setIcon(allExpanded ? "chevrons-down-up" : "chevrons-up-down")
-          .onClick(() => this.setAllProjectsExpanded(!allExpanded))
-      );
-      const hideDone = this.plugin.settings.projectsHideDone;
-      menu.addItem((i) =>
-        i
-          .setTitle(
-            hideDone ? "完了済みの子タスクを表示する" : "完了済みの子タスクを隠す（持ち越し済みも）"
-          )
-          .setIcon(hideDone ? "eye-off" : "eye")
-          .onClick(() => {
-            this.plugin.settings.projectsHideDone = !hideDone;
-            void this.plugin.persistSettings();
-            this.renderInbox();
-          })
-      );
-      menu.addSeparator();
-    }
-    menu.addItem((i) =>
-      i
-        .setTitle("全プロジェクトノートのタスク一覧を更新")
-        .setIcon("file-text")
-        .onClick(() => void this.plugin.updateAllProjectNotes())
-    );
-  }
-
-  /** プロジェクトのセクションの中身（一覧・進捗・予実合計・子タスク）。完了済のプロジェクトは出さない。
-   * ⋮（ケバブ）メニューはセクションの見出し側に出る */
-  renderProjects(this: DayTimelineView, parent: HTMLElement, all: ProjectSummary[]): void {
-    const hiddenDone = this.projectData.length - all.length;
-    const wrap = parent.createDiv("dt-projects");
-    // 絞り込みの切替（すべて / 本日タスクあり）。よく使うので ⋮ メニューではなく一覧の上に出す
-    const filter = this.plugin.settings.projectsFilter;
-    const todayOnes = all.filter((s) => this.projectHasToday(s));
-    if (all.length) {
-      const seg = wrap.createDiv("dt-projects-filter");
-      seg.setAttr("role", "tablist");
-      const chip = (id: ProjectsFilter, label: string, count: number, tip: string) => {
-        const b = seg.createEl("button", { cls: "dt-projects-filter-chip", text: label });
-        b.createSpan({ cls: "dt-projects-filter-count", text: String(count) });
-        b.toggleClass("is-active", filter === id);
-        b.setAttr("aria-pressed", String(filter === id));
-        b.setAttr("aria-label", tip);
-        b.addEventListener("click", () => this.setProjectsFilter(id));
-      };
-      chip("all", "すべて", all.length, "進行中のプロジェクトをすべて表示");
-      chip("today", "本日", todayOnes.length, "今日のタスクがあるプロジェクトだけを表示（持ち越し済みは除く）");
-    }
-    const active = filter === "today" ? todayOnes : all;
-    const list = wrap.createDiv("dt-projects-list");
-    if (!active.length) {
-      list.createSpan({
-        cls: "dt-tray-empty",
-        text: all.length
-          ? "今日のタスクがあるプロジェクトはありません（「すべて」で全部を表示）。"
-          : hiddenDone
-            ? `進行中のプロジェクトはありません（完了済 ${hiddenDone} 件は非表示）。`
-            : `プロジェクトノートを「${this.plugin.projects?.folder() ?? "Projects"}」に置くと、ここに一覧されます（作成は Bases やテンプレートで）。`,
-      });
-      return;
-    }
-    const groups = groupProjects(
-      active,
-      this.plugin.settings.projectGroups.map((x) => x.name)
-    );
-    // どのプロジェクトにもグループが無ければ見出しなしの一覧
-    const showGroupHeads = groups.some((g) => g.name !== null);
-    if (!showGroupHeads) {
-      for (const g of groups) {
-        for (const sum of g.items) this.renderProjectRow(list, sum);
-      }
-      return;
-    }
-    const groupIcons = this.groupIconMap();
-    for (const g of groups) {
-      if (this.renderProjectGroupHead(list, g, groupIcons)) continue;
-      const itemsEl = list.createDiv("dt-project-group-items");
-      for (const sum of g.items) this.renderProjectRow(itemsEl, sum);
-    }
-  }
-
-  /** グループの見出し行。開閉のクリックを設定し、畳まれているかを返す */
-  renderProjectGroupHead(
-    this: DayTimelineView,
-    parent: HTMLElement,
-    g: ProjectGroup,
-    groupIcons: Map<string, string>
-  ): boolean {
-    const groupKey = g.name ?? "";
-    const collapsed = this.collapsedGroups.has(groupKey);
-    const groupHead = parent.createDiv("dt-project-group");
-    const groupChev = groupHead.createDiv("dt-project-chevron");
-    setIcon(groupChev, collapsed ? "chevron-right" : "chevron-down");
-    // グループごとの指定があればそれ、無ければ既定のアイコン（未分類は常に既定）
-    const custom = g.name !== null ? groupIcons.get(g.name) : undefined;
-    const icon = custom ?? this.plugin.settings.defaultGroupIcon.trim();
-    if (icon) {
-      const iconEl = groupHead.createSpan("dt-project-group-icon");
-      renderGroupIcon(iconEl, icon);
-    }
-    groupHead.createSpan({ cls: "dt-project-group-name", text: g.name ?? "未分類" });
-    groupHead.createSpan({ cls: "dt-project-group-count", text: String(g.items.length) });
-    groupHead.setAttr(
-      "aria-label",
-      `${g.name ?? "未分類"}: プロジェクト ${g.items.length} 件\nクリックでグループを開閉`
-    );
-    groupHead.addEventListener("click", () => {
-      if (collapsed) this.collapsedGroups.delete(groupKey);
-      else this.collapsedGroups.add(groupKey);
-      this.renderInbox();
-    });
-    return collapsed;
-  }
-
-  /** プロジェクト1件分（行 + 展開時の子タスク一覧）をツリー表示のパネルへ描画する */
-  renderProjectRow(this: DayTimelineView, container: HTMLElement, sum: ProjectSummary): void {
-    const expanded = this.expandedProjects.has(sum.ref.linktext);
-
-    const row = container.createDiv("dt-project-row");
-    row.dataset.dtProject = sum.ref.linktext;
-    const chev = row.createDiv("dt-project-chevron");
-    setIcon(chev, expanded ? "chevron-down" : "chevron-right");
-    const nameEl = row.createSpan({ cls: "dt-project-name", text: sum.ref.name });
-    // 名前を Ctrl/Cmd + クリックするとプロジェクトノートをプレビュー表示
-    this.attachProjectNamePreview(nameEl, sum.ref.linktext);
-    const total = sum.children.length;
-    // プロジェクト自身の期日（frontmatter の due）・チケット（ノートの「- チケット: 」行）
-    const fields = sum.fields;
-    if (fields?.due) {
-      const dueEl = row.createSpan({
-        cls: "dt-project-due",
-        text: `期日 ${this.projectDueLabel(fields)}`,
-      });
-      if (this.projectDueIsOverdue(fields)) dueEl.addClass("is-overdue");
-    }
-    if (fields?.ticket) this.renderProjectTicketBadge(row, fields.ticket);
-    const stats = row.createSpan({ cls: "dt-project-stats" });
-    // 予実の合計は行が見づらくなるため出さない（テーブル表示・プロジェクトノートのタスク一覧・予実レポートで見られる）
-    stats.setText(total ? `${sum.doneCount}/${total}` : "タスクなし");
-    if (total) stats.setAttr("aria-label", `予 ${hmm(sum.planMin)}・実 ${hmm(sum.actMin)}`);
-    // 行のホバー時のツールチップは情報量が多すぎたため、いったん出さない
-    // 操作（ノートを開く・タスクを追加）は行のアイコンではなく右クリックメニューから
-    this.attachProjectRowBehavior(row, chev, sum);
-
-    if (!expanded) return;
-    const childrenEl = container.createDiv("dt-project-children");
-    // プロジェクトのドキュメント（ノートの「- ドキュメント: [[...]]」行）を子タスクの上に並べる
-    if (fields?.docs.length) this.renderProjectDocs(childrenEl, sum, fields.docs);
-    const shown = this.visibleProjectChildren(sum);
-    if (!sum.children.length) {
-      childrenEl.createSpan({ cls: "dt-tray-empty", text: "結びついたタスクはまだありません" });
-    } else if (!shown.length) {
-      childrenEl.createSpan({
-        cls: "dt-tray-empty",
-        text: `完了済み ${sum.children.length} 件を非表示`,
-      });
-    }
-    for (const child of shown) {
-      const t = child.task;
-      const item = childrenEl.createDiv("dt-project-child");
-      // 持ち越し先で完了した [>] も完了として見せる（引き継いだ先で終わった仕事）
-      item.toggleClass("is-done", isChildSettled(child));
-      this.renderChildCheckbox(item, child);
-      this.renderChildDateBadge(item, child);
-      item.createSpan({ cls: "dt-tray-title", text: this.displayTitle(t) });
-      this.renderChildTagBadge(item, t);
-      // 予定・実績の時間は行には出さない（ツリーが見づらくなるため）。ツールチップとテーブル表示で見られる
-      this.attachProjectChildBehavior(item, child);
-    }
-  }
-
-  /**
-   * 子タスクのタグのバッジ（設定「タグの色」に登録されたタグだけ。サブタグがあればそちら）。
-   * タイムラインの色と同じ色の枠と左の帯で、どの種類の作業かがパネルでも分かる
-   */
-  renderChildTagBadge(this: DayTimelineView, parent: HTMLElement, t: Task): void {
-    const rules = this.plugin.settings.tagColors;
-    const known = t.tags.filter((tag) => colorForTags([tag], rules));
-    if (!known.length) return;
-    // 最も深いタグ（#管理/質問 が付いていれば #管理 より優先）
-    const tag = known.reduce((a, b) => (b.split("/").length > a.split("/").length ? b : a));
-    const color = colorForTags([tag], rules) ?? "";
-    const badge = parent.createSpan({ cls: "dt-project-child-tag", text: "#" + tag, attr: { title: "#" + tag } });
-    badge.style.setProperty("--dt-chip-color", color);
-  }
-
-  /** プロジェクトの期日の表示文字列（日付として読めれば M/D、年が違えば YYYY/M/D、読めなければ書かれたまま） */
-  projectDueLabel(this: DayTimelineView, fields: ProjectFields): string {
-    return fields.dueDate
-      ? moment(fields.dueDate).format(
-          moment(fields.dueDate).year() === moment().year() ? "M/D" : "YYYY/M/D"
-        )
-      : fields.due;
-  }
-
-  /** プロジェクトの期日が過ぎているか */
-  projectDueIsOverdue(this: DayTimelineView, fields: ProjectFields): boolean {
-    return !!fields.dueDate && fields.dueDate.getTime() < startOfDay(new Date()).getTime();
-  }
-
-  /** プロジェクトのチケットバッジ（クリックでブラウザで開く） */
-  renderProjectTicketBadge(this: DayTimelineView, parent: HTMLElement, t: TicketRef): void {
-    const badge = parent.createSpan({ cls: "dt-project-ticket", text: `#${t.id}` });
-    const url = ticketUrl(this.plugin.settings.trackers, t.tracker, t.id);
-    badge.setAttr("aria-label", `${t.tracker || "チケット"} #${t.id}` + (url ? `\n${url}` : ""));
-    if (url) {
-      badge.addClass("is-linked");
-      badge.addEventListener("pointerdown", (ev) => ev.stopPropagation());
-      badge.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        window.open(url);
-      });
-    }
-  }
-
-  /** プロジェクト行のふるまい（クリックで展開・ドラッグで子タスク作成・右クリックメニュー）。ツリー・テーブル共通 */
-  attachProjectRowBehavior(this: DayTimelineView, row: HTMLElement, chev: HTMLElement, sum: ProjectSummary): void {
-    const key = sum.ref.linktext;
-    const toggleExpand = () => {
-      if (this.expandedProjects.has(key)) this.expandedProjects.delete(key);
-      else this.expandedProjects.add(key);
-      this.renderInbox();
-    };
-    chev.addEventListener("click", (e) => {
-      e.stopPropagation();
-      toggleExpand();
-    });
-    this.attachProjectDrag(row, sum, toggleExpand);
-    row.addEventListener("contextmenu", (e: MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (this.touchDragging) return;
-      this.showProjectMenu(sum, e);
-    });
-  }
-
-  /** プロジェクトのドキュメントのチップを並べる。ツリー・テーブル共通 */
-  renderProjectDocs(this: DayTimelineView, parent: HTMLElement, sum: ProjectSummary, docs: ProjectDoc[]): void {
-    const docsEl = parent.createDiv("dt-project-docs");
-    for (const doc of docs) {
-      const chip = docsEl.createDiv("dt-project-doc");
-      const iconEl = chip.createSpan("dt-project-doc-icon");
-      setIcon(iconEl, doc.external ? "external-link" : "file-text");
-      chip.createSpan({ cls: "dt-project-doc-label", text: doc.label });
-      chip.setAttr("aria-label", `ドキュメント: ${doc.target}\nクリックで開く`);
-      chip.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.openProjectDoc(sum, doc);
-      });
-    }
-  }
-
-  /** 展開時に見せる子タスク。「完了済みを隠す」がオンなら、完了・持ち越し済み [>]（＝片付いた記録）を出さない */
-  visibleProjectChildren(this: DayTimelineView, sum: ProjectSummary): ProjectChild[] {
-    const s = this.plugin.settings;
-    return sum.children.filter(
-      (c) =>
-        (!s.projectsHideDone || (!c.task.done && !c.task.forwarded)) &&
-        // 「本日」の絞り込み中は持ち越し済み [>]（別の日へ送った記録）を出さない
-        (s.projectsFilter !== "today" || !c.task.forwarded)
-    );
-  }
-
-  /** 子タスクの完了チェックボックス。ツリー・テーブル共通 */
-  renderChildCheckbox(this: DayTimelineView, parent: HTMLElement, child: ProjectChild): void {
-    const t = child.task;
-    const box = parent.createDiv("dt-tray-check");
-    if (child.settledByCarry) {
-      // 持ち越し先で完了した [>]: チェック済みに見せるが、このブロック自体は「引き継いだ記録」なので
-      // ここからは切り替えない（外すなら持ち越し先のほうを未完了に戻す）
-      setIcon(box, iconName("check-square"));
-      box.addClass("is-settled-by-carry");
-      box.setAttr("aria-label", "持ち越し先で完了しています（このブロックは引き継ぎ前の記録）");
-      box.addEventListener("click", (e) => {
-        e.stopPropagation();
-        new Notice("持ち越し先のタスクで完了しています。戻すときは持ち越し先のほうを未完了にしてください");
-      });
-      return;
-    }
-    setIcon(box, iconName(t.done ? "check-square" : "square"));
-    box.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (child.date === null) void this.commitInboxUpdate(t, { ...this.draftOf(t), done: !t.done });
-      else void this.commitUpdate(child.date, t, { ...this.draftOf(t), done: !t.done });
-    });
-  }
-
-  /**
-   * 子タスクの日付バッジ。今日のタスクは「本日」、日付未定は「未定」のバッジにする。
-   * 日時が決まっていないものは枠付きのバッジで見分ける（日付ごと未定はアクセント色・時刻未定はオレンジ）
-   */
-  renderChildDateBadge(this: DayTimelineView, parent: HTMLElement, child: ProjectChild): void {
-    const t = child.task;
-    const today = !!child.date && isToday(child.date);
-    const dateEl = parent.createSpan({
-      cls: "dt-project-child-date",
-      text: child.date
-        ? today
-          ? "本日"
-          : `${child.date.getMonth() + 1}/${child.date.getDate()}`
-        : "未定",
-    });
-    const scheduled = t.start !== null && t.end !== null;
-    if (child.date === null) dateEl.addClass("is-undated");
-    // 時刻未定（＝遅れ）は今日でもオレンジのまま。持ち越し済み [>] は閉じた記録なので「遅れ」扱いにしない
-    else if (!scheduled && !t.forwarded) dateEl.addClass("is-unscheduled");
-    else if (today) dateEl.addClass("is-today");
-  }
-
-  /** 子タスク行のふるまい（ツールチップ・ドラッグ・クリック・右クリックメニュー）。ツリー・テーブル共通 */
-  attachProjectChildBehavior(this: DayTimelineView, item: HTMLElement, child: ProjectChild): void {
-    const t = child.task;
-    const scheduled = t.start !== null && t.end !== null;
-    const plan = scheduled ? t.end! - t.start! : 0;
-    const act = t.actual.reduce((n, r) => n + (r.end - r.start), 0);
-    const sp = stepProgress(t);
-    item.setAttr(
-      "aria-label",
-      `${t.title || "(無題)"}\n` +
-        (child.date
-          ? moment(child.date).format("M月D日 (ddd)") +
-            (scheduled ? ` ${minutesToHHMM(t.start!)} - ${minutesToHHMM(t.end!)}` : "（時刻は未定）")
-          : "日付は未定") +
-        (plan || act ? `\n実績 ${act ? hmm(act) : "–"} / 予定 ${plan ? hmm(plan) : "–"}` : "") +
-        (sp ? `\nステップ ${sp.done}/${sp.total}（${Math.round(sp.ratio * 100)}%）` : "") +
-        (child.settledByCarry
-          ? "\n持ち越し先で完了（このブロックは引き継ぎ前の記録）"
-          : t.forwarded
-            ? "\n持ち越し済み（続きは持ち越し先のブロック）"
-            : "") +
-        (child.date
-          ? "\nクリックでその日へ移動、タイムラインへドラッグで時刻を割り当て、右クリックでメニュー"
-          : "\nクリックで編集、タイムラインへドラッグで日時を割り当て、右クリックでメニュー")
-    );
-    if (child.date === null) {
-      // 日付未定: タイムラインへドラッグで日時を割り当て、クリックで編集できるようにする
-      this.attachChipDrag(
-        item,
-        ".dt-tray-check",
-        () => this.displayTitle(t),
-        (date, start, end) =>
-          void this.commitInboxToDay(t, date, { ...this.draftOf(t), start, end }),
-        () => this.openInboxEditModal(t)
-      );
-      item.addEventListener("contextmenu", (e: MouseEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (this.touchDragging) return;
-        this.showInboxTaskMenu(t, e);
-      });
-    } else {
-      const childDate = child.date;
-      // 選択中のタスクの行には印を付ける（パネルを描き直しても残る）
-      item.toggleClass("is-selected", this.taskElKey(childDate, t) === this.selectedTaskKey);
-      this.attachChipDrag(
-        item,
-        ".dt-tray-check",
-        () => this.displayTitle(t),
-        (date, start, end) => {
-          const draft = { ...this.draftOf(t), start, end };
-          if (isSameDay(date, childDate)) void this.commitUpdate(childDate, t, draft);
-          else void this.commitMove(childDate, t, date, draft);
-        },
-        () => {
-          // その日へ移動し、タイムラインの対応するブロックを強調して画面内へスクロールする。
-          // 表示範囲の外の日なら読み込みを待って reload の最後で反映する
-          this.selectTask(childDate, t, item);
-          this.setDate(childDate);
-          // 狭い画面では移動した先が見えるよう、タイムラインへ切り替える
-          if (this.isNarrow) this.setNarrowPane("timeline");
-          this.revealSelectedTask();
-        }
-      );
-      item.addEventListener("contextmenu", (e: MouseEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (this.touchDragging) return;
-        this.showTaskMenu(childDate, t, e);
-      });
-    }
-  }
-
-  /** 設定にあるグループのアイコン（グループ名 → アイコン。未設定・空は含めない） */
-  groupIconMap(this: DayTimelineView): Map<string, string> {
-    const out = new Map<string, string>();
-    for (const g of this.plugin.settings.projectGroups) {
-      const name = g.name.trim();
-      const icon = g.icon.trim();
-      if (name && icon && !out.has(name)) out.set(name, icon);
-    }
-    return out;
-  }
-
-  /** プロジェクトのドキュメントを開く（Wikilink はノート・外部 URL はブラウザ） */
-  openProjectDoc(this: DayTimelineView, sum: ProjectSummary, doc: ProjectDoc): void {
-    this.openDoc(sum.ref.linktext, doc);
-  }
-
-  /** プロジェクト行の右クリックメニュー（ノートを開く・タスクを追加・チケット・ドキュメント）。
-   * 状態・グループの変更はここには無い（プロジェクトノートの property は Bases など人が書く） */
-  showProjectMenu(this: DayTimelineView, sum: ProjectSummary, e: MouseEvent): void {
-    if (!this.plugin.projects) return;
-    const key = sum.ref.linktext;
-    const menu = new Menu();
-    // 行に操作アイコンは出さず、ここにまとめる（Ctrl/Cmd + クリックのプレビューは名前側）
-    menu.addItem((i) =>
-      i.setTitle("プロジェクトノートを開く").setIcon("arrow-up-right").onClick(() => void this.plugin.openProject(key))
-    );
-    menu.addItem((i) =>
-      i
-        .setTitle("このプロジェクトのタスクを追加")
-        .setIcon("plus")
-        .onClick(() => this.openProjectCreateModal(key))
-    );
-    // プロジェクト自身のチケット・ドキュメント（あるときだけ区切って出す）
-    const fields = sum.fields;
-    const url = fields?.ticket ? ticketUrl(this.plugin.settings.trackers, fields.ticket.tracker, fields.ticket.id) : null;
-    if (url || fields?.docs.length) menu.addSeparator();
-    if (fields?.ticket && url) {
-      const t = fields.ticket;
-      menu.addItem((i) => i.setTitle(`チケット #${t.id} を開く`).setIcon("ticket").onClick(() => window.open(url)));
-    }
-    if (fields?.docs.length) {
-      // タスクのメニューと同じ「ドキュメント」のサブメニュー（ノート自身は上の項目で開くので入れない）
-      this.addDocumentsSubmenu(menu, key, fields.docs, false);
-    }
-    menu.showAtMouseEvent(e);
-  }
-
-  /** プロジェクト行: クリックで展開、タイムラインへドラッグで子タスクを作成 */
-  attachProjectDrag(this: DayTimelineView, row: HTMLElement, sum: ProjectSummary, onClick: () => void): void {
-    this.attachChipDrag(
-      row,
-      ".dt-icon-btn, .dt-project-chevron",
-      () => `${sum.ref.name} の新しいタスク`,
-      (date, start, end) =>
-        this.openCreateModal(date, start, end, undefined, { project: sum.ref.linktext }),
-      onClick
-    );
   }
 
   /** 「Inbox・時刻なし」の一覧に出す時刻なしタスク: 表示中の日の時刻を決めていないタスクに加えて、
@@ -1104,9 +564,7 @@ export class SidebarMixin {
         text: "今日のタスクはまだありません。タイムラインの空き時間をクリックすると追加できます",
       });
     } else {
-      // 件数と時間の2本のメーター。件数だけだと短いタスクを片付けたくなるので、
-      // 予定時間ベース（完了したタスクの予定時間 / 今日の予定時間）も並べる。
-      // バーはタスクごとに区切る（件数は等分、時間は予定の長さに比例）ので、1つのタスクの大きさが見える
+      // 件数（とステップ）のメーター。バーはタスクごとに区切る
       const mine = all.filter((t) => !t.owner).sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
       const own = mine.filter((t) => !t.forwarded);
       const segTip = (t: Task) =>
@@ -1139,36 +597,13 @@ export class SidebarMixin {
           `チェック済み ${steps.done} ステップ / 全 ${steps.total} ステップ（今日のタスクに書いた「- [ ] …」の合計。持ち越し済み [>] はチェック済みだけ）`
         );
       }
-      if (st.plan > 0) {
-        this.summaryMeter(
-          body,
-          "時間",
-          own.filter(isScheduled).map((t) => ({ weight: t.end - t.start, done: t.done, tip: segTip(t) })),
-          `${hmm(st.donePlan)}/${hmm(st.plan)}`,
-          `完了したタスクの予定時間 ${hmm(st.donePlan)} / 今日の予定時間の合計 ${hmm(st.plan)}`
-        );
-      }
-      // 残量（件数・予定時間）と実績の合計。「%」より「あと 3 件・2:55」のほうが見通しが立つ
+      // 残量（件数）。「%」より「あと 3 件」のほうが見通しが立つ
       const remain = st.total - st.done;
-      const remainPlan = st.plan - st.donePlan;
       const parts: string[] = [];
       const remainSteps = steps.total - steps.done;
-      if (remain > 0) parts.push(`あと ${remain} タスク` + (remainPlan > 0 ? `・${hmm(remainPlan)}` : ""));
+      if (remain > 0) parts.push(`あと ${remain} タスク`);
       if (remainSteps > 0) parts.push(`ステップ あと ${remainSteps}`);
-      if (st.actual > 0) parts.push(`実績 ${hmm(st.actual)}`);
-      if (parts.length) {
-        const line = body.createDiv({ cls: "dt-summary-line", text: parts.join("　") });
-        line.setAttr(
-          "aria-label",
-          [
-            remain > 0 ? `残り ${remain} タスク（予定時間 ${hmm(remainPlan)}）` : "",
-            remainSteps > 0 ? `未チェックのステップ ${remainSteps} 件` : "",
-            st.actual > 0 ? `今日の実績の合計 ${hmm(st.actual)}` : "",
-          ]
-            .filter(Boolean)
-            .join("\n")
-        );
-      }
+      if (parts.length) body.createDiv({ cls: "dt-summary-line", text: parts.join("　") });
     }
     this.renderSummaryNext(body, today, all);
   }

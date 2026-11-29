@@ -27,7 +27,7 @@ import { TRANSFER_CONFLICT_MESSAGE, addSubmenu, serialQueue } from "./view-share
 
 export class ActionsMixin {
   /**
-   * 日付未定（Inbox のノートにある）タスクの右クリックメニュー（Inbox・プロジェクトパネル共通）。
+   * 日付未定（Inbox のノートにある）タスクの右クリックメニュー（Inbox の一覧）。
    * 並びはタスクのメニュー（showTaskMenu）と同じ: このタスク → 予定を動かす → 開く → 削除
    */
   showInboxTaskMenu(this: DayTimelineView, task: Task, e: MouseEvent): void {
@@ -206,11 +206,9 @@ export class ActionsMixin {
 
   /**
    * タスクのプロジェクトのドキュメント（プロジェクトノートの「ドキュメント」の行に書かれたリンク）。
-   * パネルの集計に載っていればそこから、無ければノートを読む
+   * プロジェクトノートを読んで取る
    */
   async projectDocsFor(this: DayTimelineView, linktext: string): Promise<ProjectDoc[]> {
-    const sum = this.projectData.find((p) => p.ref.linktext === linktext);
-    if (sum?.fields) return sum.fields.docs;
     try {
       const state = await this.plugin.projects?.selfState(linktext);
       return state?.fields.docs ?? [];
@@ -306,54 +304,6 @@ export class ActionsMixin {
       ...this.projectOptions(),
       onSubmit: (data, dateSel) => this.commitCreate(dateSel ?? date, data),
       onClose,
-    }).open();
-  }
-
-  /**
-   * プロジェクトパネルの「＋」からのタスク追加。日付はまだ決めない前提で、
-   * 時刻を空のまま保存すると日付未定（実体は Inbox のノート。パネルには「未定」と表示）、
-   * 時刻を入れると表示中の日へ登録する
-   */
-  openProjectCreateModal(this: DayTimelineView, project: string): void {
-    const inbox = this.plugin.inbox;
-    if (!inbox) {
-      // Inbox の無い形式ではプロジェクトパネル自体が出ないはずだが、念のため従来どおり
-      this.openCreateModal(this.date, undefined, undefined, undefined, { project });
-      return;
-    }
-    const s = this.plugin.settings;
-    const dayLabel = moment(this.date).format("M月D日");
-    new TaskModal(this.app, {
-      mode: "create",
-      initial: { title: "", start: null, end: null, done: false, project },
-      snapMinutes: s.snapMinutes,
-      allowUnscheduled: true,
-      dateLabel: "日付未定",
-      dateField: {
-        value: null,
-        allowEmpty: true,
-        hint: "空のままなら日付を決めずに登録します",
-      },
-      unscheduledHint: `時刻なし — 日付を決めずに登録します（プロジェクトパネルに「未定」として並びます。時刻を入れると ${dayLabel} に登録）`,
-      tagChoices: s.tagColors,
-      trackers: s.trackers,
-      ...this.projectOptions(),
-      onSubmit: async (data, dateSel) => {
-        // 日付を選んだらその日へ。選ばずに時刻だけ入れたら、これまでどおり表示中の日へ
-        const to = dateSel ?? (data.start !== null && data.end !== null ? this.date : null);
-        if (to) {
-          await this.commitCreate(to, data);
-          return;
-        }
-        try {
-          await inbox.create(INBOX_DATE, { ...data, start: null, end: null });
-          new Notice("日付未定で登録しました（プロジェクトパネルに表示されます）");
-        } catch (e) {
-          console.error(e);
-          new Notice("登録できませんでした: " + String(e));
-        }
-        await this.reload();
-      },
     }).open();
   }
 

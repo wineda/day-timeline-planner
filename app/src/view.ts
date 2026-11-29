@@ -14,7 +14,7 @@ import {
 } from "obsidian";
 import type DayTimelinePlugin from "./main";
 import { ScheduledTask, Task, isScheduled } from "./model";
-import { projectDisplayName, type ProjectSummary } from "./project";
+import { projectDisplayName } from "./project";
 import { iconName } from "./icons";
 import { DropdownMenu, type MenuLike } from "./dropdown";
 import { layoutEvents, type LayoutInfo } from "./layout";
@@ -54,8 +54,6 @@ import {
   VIEW_MODES,
   WEEKDAY_JA,
   applyMixins,
-  hmm,
-  hoursDecimal,
   type DayColumn,
   type DayData,
   type NarrowPane,
@@ -87,8 +85,6 @@ export class DayTimelineView extends ItemView {
   private modeMenuBtnEl!: HTMLElement;
   private trackingEl!: HTMLElement;
   private modeBtns = new Map<ViewMode, HTMLElement>();
-  /** 表示範囲（3日・週）の予実合計 */
-  private rangeTotalEl!: HTMLElement;
   /** 実際に使う 1時間あたりの高さ（px） */
   hourHeightPx = 60;
   private bannerEl!: HTMLElement;
@@ -101,12 +97,6 @@ export class DayTimelineView extends ItemView {
   pastUnscheduled: { date: Date; tasks: Task[] }[] = [];
   /** サイドバーの下の「本日のサマリー」の器。出していないときは null */
   summaryEl: HTMLElement | null = null;
-  /** プロジェクトの集計（パネル用のキャッシュ） */
-  projectData: ProjectSummary[] = [];
-  /** パネルで展開中のプロジェクト */
-  expandedProjects = new Set<string>();
-  /** パネルで畳んでいるプロジェクトグループ（"" = 未分類） */
-  collapsedGroups = new Set<string>();
   scrollEl!: HTMLElement;
   /** タイムラインの段（いまは常に1段）。columns はその段の列の一覧 */
   private rows: TimelineRow[] = [];
@@ -541,9 +531,6 @@ export class DayTimelineView extends ItemView {
     this.todayBtnEl.onclick = () => this.goToToday();
     this.iconButton(nav, "chevron-right", "次へ", () => this.goToNext());
 
-    // 表示範囲（3日・週）の予実合計。表示中の範囲の情報なので日付ラベルの隣に置く
-    this.rangeTotalEl = bar.createDiv("dt-range-total");
-
     bar.createDiv("dt-toolbar-spacer");
 
     // 実績を計測中のタスク（クリックで終了して実績に記録）
@@ -874,12 +861,6 @@ export class DayTimelineView extends ItemView {
       this.reloadDebounced();
       return;
     }
-    // プロジェクトノートの変更もパネルに反映する（frontmatter の group・status の手書き編集や Bases からの変更など。状態は人が書く）
-    const projects = this.plugin.projects;
-    if (projects && this.plugin.settings.showProjects && path.startsWith(projects.folder() + "/")) {
-      this.reloadDebounced();
-      return;
-    }
     const stores = [this.plugin.store, ...this.visibleMembers().map((m) => this.plugin.memberStores.get(m.id)!)];
     for (const d of this.visibleDays()) {
       for (const st of stores) {
@@ -914,16 +895,6 @@ export class DayTimelineView extends ItemView {
       await applyRecurring(this.plugin, days);
     } catch (e) {
       console.error(e);
-    }
-    // プロジェクトの集計（パネル用）。Inbox の表示判定にも使うので先に読む
-    if (this.plugin.projects && s.showProjects) {
-      try {
-        this.projectData = await this.plugin.projectSummaries();
-      } catch (e) {
-        console.error(e);
-      }
-    } else {
-      this.projectData = [];
     }
     const inbox = this.plugin.inbox;
     this.inboxTasks =
@@ -979,7 +950,6 @@ export class DayTimelineView extends ItemView {
     if (sameRange) {
       // 同じ範囲内の移動（週表示で日付ピッカーから選んだときなど）は列を作り直さない
       this.renderDayHeaders();
-      this.renderDayTotals();
       this.renderHeader();
       return;
     }
@@ -1137,7 +1107,6 @@ export class DayTimelineView extends ItemView {
       });
     }
     this.updateNowLine();
-    this.renderDayTotals();
   }
 
   /** タイムラインに出すバー（予定 / 予定と実績 / 実績）を切り替える。⋮ メニューとコマンドから */
@@ -1465,67 +1434,6 @@ export class DayTimelineView extends ItemView {
         new Notice("リンク先を開けませんでした: " + String(e));
       });
     });
-  }
-
-  /** 各日の予定・実績の合計を日付ヘッダーに、表示範囲の合計をヘッダー（3日・週）に出す */
-  private renderDayTotals(): void {
-    let rangePlan = 0;
-    let rangeAct = 0;
-    for (const row of this.rows) {
-      let rowPlan = 0;
-      let rowAct = 0;
-      {
-        for (const col of row.columns) {
-          let el = col.headerEl.querySelector<HTMLElement>(".dt-day-total");
-          const tasks = this.dataFor(col.date).tasks.filter((t) => !t.owner);
-          const plan = tasks.reduce((n, t) => n + (isScheduled(t) ? t.end - t.start : 0), 0);
-          const act = tasks.reduce((n, t) => n + t.actual.reduce((m, r) => m + (r.end - r.start), 0), 0);
-          rowPlan += plan;
-          rowAct += act;
-          // 実績（小数1桁の時間）と予定との差異を「14.1 +1.6」の1行だけで出す。
-          // 予定の時間そのものは幅を取るので出さず、マウスを乗せたときの内訳（aria-label）で
-          // 分かるようにする。実績がまだ無い日（これからの日）は何も出さない
-          if (!act) {
-            el?.remove();
-            continue;
-          }
-          if (!el) el = col.headerEl.createDiv("dt-day-total");
-          el.empty();
-          el.setAttr("aria-label", `実績 ${hmm(act)} / 予定 ${hmm(plan)}`);
-          el.createSpan({ cls: "dt-day-total-act", text: hoursDecimal(act) });
-          if (plan) {
-            const diff = act - plan;
-            const d = el.createSpan({
-              cls: "dt-day-total-diff",
-              text: `${diff >= 0 ? "+" : "-"}${hoursDecimal(Math.abs(diff))}`,
-            });
-            d.toggleClass("is-over", diff > 0);
-          }
-        }
-      }
-      rangePlan += rowPlan;
-      rangeAct += rowAct;
-    }
-    // 週・3日表示のヘッダーに範囲合計
-    if (this.rangeTotalEl) {
-      let text = "";
-      const multi = this.mode === "week" || this.mode === "3day";
-      if (multi && (rangePlan || rangeAct)) {
-        const label = this.mode === "week" ? "週" : "計";
-        text = `${label}: ${this.formatRangeTotal(rangePlan, rangeAct)}`;
-      }
-      this.rangeTotalEl.setText(text);
-      this.rangeTotalEl.toggleClass("is-visible", !!text);
-    }
-  }
-
-  /** 範囲の予実合計の文言: 「予 32:00・実 33:15（+1:15）」（差異は両方あるときだけ） */
-  private formatRangeTotal(plan: number, act: number): string {
-    const diff = act - plan;
-    return (
-      `予 ${hmm(plan)}・実 ${hmm(act)}` +
-      (plan && act ? `（${diff >= 0 ? "+" : "-"}${hmm(Math.abs(diff))}）` : "")
-    );
   }
 
   /** タグに対応する色をブロックに当てる */

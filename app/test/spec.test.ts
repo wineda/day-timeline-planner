@@ -63,10 +63,10 @@ describe("仕様書の生成（spec.ts）", () => {
     expect(def).toContain("- 持ち越し先: [[Timeline/2026-08-19#^dtp-c0ffee]]");
   });
 
-  it("削除ログの行は設定が有効なときだけ出す。集計はコマンドで書き出したときだけ存在すると書く", () => {
+  it("削除ログの行は設定が有効なときだけ出す。集計（Reports）の行はもう無い", () => {
     const on = renderFormatSpec(defaultSpecContext("x"));
     expect(on).toContain("| 操作ログ | `Timeline/Log.md` |");
-    expect(on).toContain("書き出したときだけ存在する");
+    expect(on).not.toContain("Reports/");
     expect(renderFormatSpec({ ...defaultSpecContext("x"), deletionLog: false })).not.toContain("| 操作ログ |");
   });
 
@@ -101,15 +101,16 @@ describe("仕様書の生成（spec.ts）", () => {
     expect(renderFormatSpec({ ...ctx, generatedAt: "2026-09-15 10:00" })).toContain("generated_at: 2026-09-15 10:00");
   });
 
-  it("プロジェクトノートの frontmatter: status が状態の正で、プラグインが書くのは進捗だけ。旧キーは載せない", () => {
+  it("プロジェクトノートの frontmatter: status が状態の正で、プラグインは何も書かない。旧キーは載せない", () => {
     const md = renderFormatSpec({ ...defaultSpecContext("x"), folder: "Work", projectsFolder: "Projects" });
     const section = md.slice(md.indexOf("## プロジェクトノートの frontmatter"), md.indexOf("## 読むときの約束"));
     expect(section).toContain("`Projects/` 直下の `.md`");
     expect(section).toContain("| `status` |");
     expect(section).toContain("| `start` |");
     expect(section).toContain("| `due` |");
-    expect(section).toContain("| `tasks_total` / `tasks_done` |");
-    expect(section).toContain("`tasks_total` `tasks_done` `last_done` `next_task` だけ");
+    expect(section).toContain("プロジェクトノートには何も書かない");
+    expect(section).not.toContain("| `tasks_total` / `tasks_done` |");
+    expect(section).not.toContain("| `group` |");
     for (const old of ["`done`", "`started`", "`completed`", "- 期日:` 行から写す"]) expect(section).not.toContain(old);
   });
 
@@ -118,13 +119,6 @@ describe("仕様書の生成（spec.ts）", () => {
     expect(md).toContain("- [x] 10:00 - 11:00 🎫gitea#65130 🔔10 ^dtp-k3f9a2");
     expect(md).not.toContain("🎫redmine#65130");
     expect(md).toContain("先頭のツール: gitea / redmine");
-  });
-
-  it("レポートのファイル名は設定の日付形式によらず YYYY-MM-DD（プラグインの書き出しと同じ）", () => {
-    const md = renderFormatSpec({ ...defaultSpecContext("x"), dateFormat: "YYYYMMDD" });
-    expect(md).toContain("`Timeline/YYYYMMDD.md`"); // 日付ノートは設定どおり
-    expect(md).toContain("`Timeline/Reports/日報 YYYY-MM-DD.md`、`Timeline/Reports/予実レポート YYYY-MM-DD.md`");
-    expect(md).not.toContain("日報 YYYYMMDD");
   });
 
   it("実例ブロックは保管庫の設定（見出しレベル・チェックボックス・メタ行のタイトル）で書き出す", () => {

@@ -116,14 +116,9 @@ export const VIEW_MODES: [ViewMode, string, string][] = [
 
 
 
-/** 分を "6:30" のような時:分表示に（日ヘッダーの予実合計用） */
+/** 分を "6:30" のような時:分表示に */
 export function hmm(min: number): string {
   return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
-}
-
-/** 分を "1.5" のような時間の小数表示に（予実合計の補助表示用） */
-export function hoursDecimal(min: number): string {
-  return (min / 60).toFixed(1).replace(/\.0$/, "");
 }
 
 /** 1日の消化度（本日のサマリー用） */
@@ -131,12 +126,7 @@ export interface DayStats {
   /** 数える対象の件数（自分のタスク。持ち越し済み [>] は除く） */
   total: number;
   done: number;
-  /** 予定時間の合計と、そのうち完了したタスクぶん（分。時刻のあるタスクだけ） */
-  plan: number;
-  donePlan: number;
-  /** 実績の合計（分）。持ち越し済み [>] のブロックに残した実績も、その日に働いた時間なので含める */
-  actual: number;
-  /** 達成率 0〜1。予定時間があれば時間ベース、無ければ件数ベース。タスクが無ければ null */
+  /** 達成率 0〜1（件数ベース）。タスクが無ければ null */
   ratio: number | null;
 }
 
@@ -147,25 +137,12 @@ export interface DayStats {
 export function dayStats(tasks: Task[]): DayStats {
   let total = 0;
   let done = 0;
-  let plan = 0;
-  let donePlan = 0;
-  let actual = 0;
   for (const t of tasks) {
-    if (t.owner) continue;
-    // 持ち越し済み [>] は件数・予定からは外すが、実績はその日に働いた時間なので足す
-    //（当日内の持ち越しだと、1回目の実績が消えて見えるのが目立つ）
-    actual += t.actual.reduce((m, r) => m + (r.end - r.start), 0);
-    if (t.forwarded) continue;
+    if (t.owner || t.forwarded) continue;
     total++;
-    const p = isScheduled(t) ? t.end - t.start : 0;
-    plan += p;
-    if (t.done) {
-      done++;
-      donePlan += p;
-    }
+    if (t.done) done++;
   }
-  const ratio = plan > 0 ? donePlan / plan : total > 0 ? done / total : null;
-  return { total, done, plan, donePlan, actual, ratio };
+  return { total, done, ratio: total > 0 ? done / total : null };
 }
 
 /**
