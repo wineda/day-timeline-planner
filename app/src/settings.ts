@@ -1,5 +1,4 @@
 import { App, Notice, PluginSettingTab, Setting, moment } from "obsidian";
-import { renderGroupIcon } from "./project";
 import type DayTimelinePlugin from "./main";
 import { RecurringModal, describeRule, propagateAndNotify } from "./recurring";
 import { requestNotificationPermission, showAlert } from "./notify";
@@ -16,8 +15,6 @@ export const PLAN_ACTUAL_MODES: [PlanActualMode, string][] = [
 ];
 /** 左サイドバーのタブ */
 
-/** プロジェクト一覧の絞り込み: すべて / 本日タスクがあるものだけ */
-export type ProjectsFilter = "all" | "today";
 
 
 /** 1時間あたりの高さ（px）の範囲。設定のスライダーと Ctrl+ホイールのズームで共用する */
@@ -74,14 +71,6 @@ export const DEFAULT_TAG_COLORS: TagColor[] = [
   { tag: "雑務", color: "#8a8f98", hint: "メール・事務・チケット登録・朝ルーチン" },
   { tag: "私用", color: "#d977ac", hint: "生活・中抜け。結果は不要" },
 ];
-
-/** プロジェクトのグループの表示設定（配列の順 = パネルでの表示順） */
-export interface ProjectGroupSetting {
-  /** グループ名（プロジェクトノートの frontmatter「group」の値と一致させる） */
-  name: string;
-  /** Lucide のアイコン名（例: briefcase）か絵文字などの短いテキスト。"" = アイコンなし */
-  icon: string;
-}
 
 /** チケット管理ツール（Redmine / Gitea / Backlog など） */
 export interface IssueTracker {
@@ -167,7 +156,7 @@ export const DEFAULT_DAILY_REPORT_FOLDER = "daily";
 /** Inbox（日付を決めていないタスク）のノート */
 export const DEFAULT_INBOX_PATH = "Timeline/Inbox";
 /** 設定の版。旧既定値からの移行判定に使う */
-export const SETTINGS_VERSION = 11;
+export const SETTINGS_VERSION = 12;
 
 /** 過去の版にあって廃止した設定のキー（読み込み時に落とす） */
 const REMOVED_SETTING_KEYS = [
@@ -199,6 +188,14 @@ const REMOVED_SETTING_KEYS = [
   "recurringApplied",
   // サイドバーのタブ（v2.121 で廃止。Inbox・時刻なし / プロジェクト / サマリーを縦に並べる 1 本のパネルに）
   "sidebarTab",
+  // プロジェクトのツリー（v3.1 で廃止。プロジェクトの管理は Bases など保管庫側で行う）
+  "showProjects",
+  "sidebarProjectsCollapsed",
+  "projectsHideDone",
+  "projectsFilter",
+  "projectGroups",
+  "projectGroupOrder",
+  "defaultGroupIcon",
 ];
 
 export interface DayTimelineSettings {
@@ -284,18 +281,6 @@ export interface DayTimelineSettings {
   inboxCollapsed: boolean;
   /** パネルの「Inbox・時刻なし」の一覧を見出しだけに畳んでいるか（見出しのクリックで切替。記憶される） */
   sidebarTasksCollapsed: boolean;
-  /** パネルのプロジェクトのツリーを見出しだけに畳んでいるか（同上） */
-  sidebarProjectsCollapsed: boolean;
-  /** プロジェクトのツリーをサイドバーに出すか */
-  showProjects: boolean;
-  /** プロジェクトパネルで完了済み（持ち越し済みを含む）の子タスクを隠すか */
-  projectsHideDone: boolean;
-  /** プロジェクト一覧の絞り込み（パネル上部の切替。記憶される） */
-  projectsFilter: ProjectsFilter;
-  /** プロジェクトのグループ（frontmatter の group）の表示順とアイコン。載っていないグループは名前順で後ろに */
-  projectGroups: ProjectGroupSetting[];
-  /** ツリーのグループ見出しに出す既定のアイコン（Lucide 名か絵文字。"" = なし。グループごとの指定が優先） */
-  defaultGroupIcon: string;
   /** 左サイドバーの幅（px）。端のドラッグで変えられる */
   sidebarWidth: number;
   /** 左サイドバーの下に「本日のサマリー」（消化タスク / 全タスク・達成率・次のタスク・連続達成）を出すか。
@@ -355,12 +340,6 @@ export const DEFAULT_SETTINGS: DayTimelineSettings = {
   showInbox: true,
   inboxCollapsed: false,
   sidebarTasksCollapsed: false,
-  sidebarProjectsCollapsed: false,
-  showProjects: true,
-  projectsHideDone: false,
-  projectsFilter: "all",
-  projectGroups: [],
-  defaultGroupIcon: "folder",
   sidebarWidth: 220,
   showTodaySummary: true,
   summaryCollapsed: false,
@@ -382,6 +361,7 @@ export const DEFAULT_SETTINGS: DayTimelineSettings = {
  *      （REMOVED_SETTING_KEYS を読み込み時に落とす）。
  * v11: 定期タスクの帳簿を recurringInstances の 1 つに統合（recurringApplied を畳んで落とす）。
  *      サイドバーのタブ（sidebarTab）を廃止。
+ * v12: サイドバーのプロジェクトのツリーとその設定（showProjects・projectGroups など）を廃止。
  */
 export function migrateSettings(loaded: Partial<DayTimelineSettings>): DayTimelineSettings {
   const version = loaded.settingsVersion ?? 1;
@@ -457,27 +437,11 @@ export function migrateSettings(loaded: Partial<DayTimelineSettings>): DayTimeli
     }
   }
   if (!s.inboxPath.trim()) s.inboxPath = DEFAULT_INBOX_PATH;
-  if (!Array.isArray(s.projectGroups)) s.projectGroups = [];
-  s.projectGroups = s.projectGroups
-    .filter((g) => !!g && typeof g === "object" && typeof g.name === "string")
-    .map((g) => ({ name: g.name, icon: typeof g.icon === "string" ? g.icon : "" }));
-  // v2.29.0 の projectGroupOrder（グループ名だけの配列）から移行（何度通っても安全）
-  const legacyGroupOrder = (loaded as Record<string, unknown>).projectGroupOrder;
-  if (!s.projectGroups.length && Array.isArray(legacyGroupOrder)) {
-    s.projectGroups = legacyGroupOrder
-      .filter((n): n is string => typeof n === "string" && !!n.trim())
-      .map((name) => ({ name, icon: "" }));
-  }
-  delete (s as unknown as Record<string, unknown>).projectGroupOrder;
-  // "" は「アイコンなし」の指定なので、文字列でないときだけ既定に戻す
-  if (typeof s.defaultGroupIcon !== "string") s.defaultGroupIcon = DEFAULT_SETTINGS.defaultGroupIcon;
   // v2.43.0 でプロジェクト行のアイコンは廃止（行が見にくくなるため）。保存済みの値は落とす
   delete (s as unknown as Record<string, unknown>).defaultProjectIcon;
   // v3.0.0 でプロジェクトノートの作成（テンプレート）はプラグインから外した。保存済みの値は落とす
   delete (s as unknown as Record<string, unknown>).projectTemplatePath;
   if (typeof s.sidebarTasksCollapsed !== "boolean") s.sidebarTasksCollapsed = false;
-  if (typeof s.sidebarProjectsCollapsed !== "boolean") s.sidebarProjectsCollapsed = false;
-  if (s.projectsFilter !== "today") s.projectsFilter = "all";
   if (typeof s.showTodaySummary !== "boolean") s.showTodaySummary = DEFAULT_SETTINGS.showTodaySummary;
   if (typeof s.summaryCollapsed !== "boolean") s.summaryCollapsed = false;
   if (!Array.isArray(s.trackers)) s.trackers = [];
@@ -813,7 +777,7 @@ export class DayTimelineSettingTab extends PluginSettingTab {
         .setName("プロジェクトのフォルダ")
         .setDesc(
           "プロジェクト（大きなタスク）のノートを置く場所。空欄なら「<フォルダ>/Projects」。" +
-            "この直下の .md がすべてプロジェクトです。ノートの作成や状態の変更は Bases などで行い、プラグインはタスク表と進捗だけを書きます。"
+            "この直下の .md がタスクの「プロジェクト」欄の候補になります。ノートの作成や状態の変更は Bases などで行い、プラグインはプロジェクトノートに何も書きません。"
         )
         .addText((t) =>
           t
@@ -1023,7 +987,7 @@ export class DayTimelineSettingTab extends PluginSettingTab {
     });
 
     // ---------- Inbox ----------
-    // ---------- サイドバー（Inbox・時刻なしの一覧 / プロジェクト / 本日のサマリー） ----------
+    // ---------- サイドバー（Inbox・時刻なしの一覧 / 本日のサマリー） ----------
     new Setting(containerEl).setName("サイドバーのパネル").setHeading();
     new Setting(containerEl)
       .setName("Inbox のタスクを一覧に出す")
@@ -1050,18 +1014,9 @@ export class DayTimelineSettingTab extends PluginSettingTab {
         })
       );
     new Setting(containerEl)
-      .setName("プロジェクトのツリーを表示")
-      .setDesc("一覧の下にプロジェクト（大きなタスク）のツリー・進捗を表示します。")
-      .addToggle((t) =>
-        t.setValue(s.showProjects).onChange(async (v) => {
-          s.showProjects = v;
-          await save();
-        })
-      );
-    new Setting(containerEl)
       .setName("本日のサマリーを表示")
       .setDesc(
-        "パネルの一番下に今日の消化タスク / 全タスク数・予定時間の達成率・次にやるタスクを表示します。" +
+        "パネルの一番下に今日の消化タスク / 全タスク数・次にやるタスクを表示します。" +
           "見出しのクリックで1行に畳めます。"
       )
       .addToggle((t) =>
@@ -1070,121 +1025,6 @@ export class DayTimelineSettingTab extends PluginSettingTab {
           await save();
         })
       );
-    new Setting(containerEl)
-      .setName("プロジェクトの完了済みタスクを隠す")
-      .setDesc(
-        "プロジェクトパネルのツリーに、完了済み・持ち越し済みの子タスクを出しません。パネルの目のボタンでも切り替えられます。"
-      )
-      .addToggle((t) =>
-        t.setValue(s.projectsHideDone).onChange(async (v) => {
-          s.projectsHideDone = v;
-          await save();
-        })
-      );
-    // ツリーのグループ見出しに出す既定のアイコン。プレビュー付きの入力欄
-    {
-      const st = new Setting(containerEl)
-        .setName("グループの既定のアイコン")
-        .setDesc(
-          "パネルのツリーのグループ見出しに出すアイコン。Lucide のアイコン名（例: folder）か絵文字。" +
-            "空欄にするとアイコンなし。下の一覧でグループごとに指定するとそちらが優先されます。"
-        );
-      const preview = st.nameEl.createSpan({ cls: "dt-group-icon-preview" });
-      st.nameEl.prepend(preview);
-      const updatePreview = () => {
-        preview.empty();
-        if (s.defaultGroupIcon.trim()) renderGroupIcon(preview, s.defaultGroupIcon.trim());
-      };
-      updatePreview();
-      st.addText((t) => {
-        t.setPlaceholder("folder")
-          .setValue(s.defaultGroupIcon)
-          .onChange(async (v) => {
-            s.defaultGroupIcon = v.trim();
-            updatePreview();
-            await save();
-          });
-        t.inputEl.addClass("dt-group-icon-input");
-      });
-    }
-    new Setting(containerEl)
-      .setName("プロジェクトのグループ")
-      .setDesc(
-        "プロジェクトはグループ分けでき、パネルのツリーがグループごとに区切られます" +
-          "（割り当てはパネルのプロジェクト行の右クリック、またはプロジェクトノートの frontmatter「group: 名前」）。" +
-          "ここではグループの表示順を管理します。アイコン欄は、そのグループだけ既定のアイコンと" +
-          "変えたいときに使います（Lucide のアイコン名か絵文字）。載っていないグループは名前順で後ろに、" +
-          "グループなしのプロジェクトは「未分類」として末尾に並びます。"
-      )
-      .addButton((b) =>
-        b
-          .setButtonText("追加")
-          .setCta()
-          .onClick(async () => {
-            s.projectGroups.push({ name: "", icon: "" });
-            await save();
-            this.display();
-          })
-      );
-    s.projectGroups.forEach((grp, idx) => {
-      const row = new Setting(containerEl);
-      row.settingEl.addClass("dt-group-order-row");
-      const preview = row.nameEl.createSpan({ cls: "dt-group-icon-preview" });
-      const nameSpan = row.nameEl.createSpan();
-      const updateName = () => nameSpan.setText(grp.name.trim() || "(名前未設定)");
-      const updatePreview = () => {
-        preview.empty();
-        if (grp.icon.trim()) renderGroupIcon(preview, grp.icon.trim());
-      };
-      updateName();
-      updatePreview();
-      row
-        .addText((t) =>
-          t
-            .setPlaceholder("グループ名（例: 仕事）")
-            .setValue(grp.name)
-            .onChange(async (v) => {
-              grp.name = v.trim();
-              updateName();
-              await save();
-            })
-        )
-        .addText((t) => {
-          t.setPlaceholder("アイコン（briefcase / 💼）")
-            .setValue(grp.icon)
-            .onChange(async (v) => {
-              grp.icon = v.trim();
-              updatePreview();
-              await save();
-            });
-          t.inputEl.addClass("dt-group-icon-input");
-        })
-        .addExtraButton((b) =>
-          b
-            .setIcon("arrow-up")
-            .setTooltip("上へ")
-            .setDisabled(idx === 0)
-            .onClick(async () => {
-              if (idx === 0) return;
-              [s.projectGroups[idx - 1], s.projectGroups[idx]] = [
-                s.projectGroups[idx],
-                s.projectGroups[idx - 1],
-              ];
-              await save();
-              this.display();
-            })
-        )
-        .addExtraButton((b) =>
-          b
-            .setIcon("trash")
-            .setTooltip("削除（プロジェクトのグループ割り当ては変わりません）")
-            .onClick(async () => {
-              s.projectGroups.splice(idx, 1);
-              await save();
-              this.display();
-            })
-        );
-    });
     new Setting(containerEl)
       .setName("Inbox のノート")
       .setDesc("Inbox のタスクを保存するノートのパス（拡張子は省略可）。")
