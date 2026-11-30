@@ -6,7 +6,8 @@
 import { Menu, Notice, moment, setIcon } from "obsidian";
 import { Task, TaskDraft, isScheduled } from "./model";
 import { ConfirmModal, TaskModal, formatActualRanges, type OtherActual } from "./modal";
-import { subtractActualRanges, type ActualRange } from "./markdown/blocks";
+import type { ActualRange } from "./markdown/blocks";
+import { computeAutoActual } from "./auto-actual";
 import { projectDisplayName, type ProjectDoc } from "./project";
 import { newBlockId } from "./markdown/id";
 import { noteRecurringDeletion, RecurringModal } from "./recurring";
@@ -488,23 +489,13 @@ export class ActionsMixin {
   autoActual(this: DayTimelineView, date: Date, task: Task, data: TaskDraft, wasDone: boolean): ActualRange[] | null {
     const s = this.plugin.settings;
     if (!s.autoRecordActual || !this.plugin.blockStore()) return null;
-    if (!data.done || wasDone) return null;
-    const existing = data.actual !== undefined ? data.actual : task.actual;
-    if (existing.length) return null;
-    const start = data.start ?? task.start;
-    const end = data.end ?? task.end;
-    if (start === null || end === null) return null;
-    let candidate: ActualRange[] = [{ start, end }];
-    if (isToday(date)) {
-      const now = nowMinutes();
-      if (now > start && now <= end + 60) candidate = [{ start, end: Math.min(now, 1440) }];
-    }
-    const others = (this.data.get(dateKey(date))?.tasks ?? [])
-      .filter((t) => t.key !== task.key && (t.owner ?? null) === (task.owner ?? null))
-      .flatMap((t) => t.actual);
-    const clipped = subtractActualRanges(candidate, others);
-    // すべて他タスクの実績と重なっていたら、記録しないよりは元の候補を残す（ポップアップで直せる）
-    return clipped.length ? clipped : candidate;
+    return computeAutoActual(
+      task,
+      data,
+      wasDone,
+      isToday(date) ? nowMinutes() : null,
+      this.data.get(dateKey(date))?.tasks ?? []
+    );
   }
 
   /**

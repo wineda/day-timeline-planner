@@ -18,6 +18,7 @@ import { dateKey, minutesToHHMM, nowMinutes, stripTags } from "./util";
 import { ProjectStore } from "./project";
 import { newBlockId } from "./markdown/id";
 import { DayTimelineView, PROJECT_HOVER_SOURCE, VIEW_TYPE_DAY_TIMELINE } from "./view";
+import { TODAY_BLOCK_LANG, TodayTasksBlock } from "./today-block";
 
 export default class DayTimelinePlugin extends Plugin {
   settings: DayTimelineSettings = { ...DEFAULT_SETTINGS };
@@ -46,6 +47,11 @@ export default class DayTimelinePlugin extends Plugin {
     this.registerHoverLinkSource(PROJECT_HOVER_SOURCE, {
       display: "タイムスケジュール: プロジェクト名",
       defaultMod: true,
+    });
+
+    // ```dtp-today``` … 今日のタスクの一覧をノート（ホームなど）に埋め込む
+    this.registerMarkdownCodeBlockProcessor(TODAY_BLOCK_LANG, (_src, el, ctx) => {
+      ctx.addChild(new TodayTasksBlock(el, this));
     });
 
     this.addRibbonIcon("calendar-clock", "タイムスケジュールを開く", () => {
