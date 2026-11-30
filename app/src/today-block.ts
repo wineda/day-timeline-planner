@@ -6,11 +6,11 @@
  */
 import { MarkdownRenderChild, Notice, TAbstractFile, debounce } from "obsidian";
 import type DayTimelinePlugin from "./main";
-import { stepProgress, type Task, type TaskDraft } from "./model";
+import type { Task, TaskDraft } from "./model";
 import { computeAutoActual } from "./auto-actual";
 import { colorForTags } from "./settings";
 import { projectDisplayName } from "./project";
-import { contrastTextColor, dateKey, errorText, formatDuration, minutesToHHMM, nowMinutes, startOfDay, stripTags } from "./util";
+import { contrastTextColor, dateKey, errorText, minutesToHHMM, nowMinutes, startOfDay, stripTags } from "./util";
 
 export const TODAY_BLOCK_LANG = "dtp-today";
 
@@ -77,12 +77,9 @@ export class TodayTasksBlock extends MarkdownRenderChild {
     });
     const meta = head.createSpan({ cls: "dtp-today-meta" });
     const open = this.tasks.filter((t) => !t.done && !t.forwarded);
-    const planned = this.tasks.reduce(
-      (sum, t) => sum + (t.start !== null && t.end !== null ? Math.max(0, t.end - t.start) : 0),
-      0
-    );
-    meta.appendText(`残り ${open.length} 件` + (planned ? ` ・ 予定 ${formatDuration(planned)}` : ""));
-    const link = meta.createEl("a", { cls: "dtp-today-open", text: "タイムラインで開く ›", href: "#" });
+    meta.appendText(`残り ${open.length}`);
+    const link = meta.createEl("a", { cls: "dtp-today-open", text: "開く ›", href: "#" });
+    link.setAttr("aria-label", "タイムラインで開く");
     link.addEventListener("click", (ev) => {
       ev.preventDefault();
       void this.openTimeline(null);
@@ -94,11 +91,11 @@ export class TodayTasksBlock extends MarkdownRenderChild {
     }
 
     for (const task of this.tasks) {
-      const row = el.createDiv({ cls: "dtp-today-row" });
-      row.toggleClass("is-done", task.done);
-      row.toggleClass("is-forwarded", task.forwarded);
       const isNow =
         today && !task.done && task.start !== null && task.end !== null && task.start <= now && now < task.end;
+      const row = el.createDiv({ cls: "dtp-today-item" });
+      row.toggleClass("is-done", task.done);
+      row.toggleClass("is-forwarded", task.forwarded);
       row.toggleClass("is-now", isNow);
 
       const cb = row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox dtp-today-check" });
@@ -109,13 +106,9 @@ export class TodayTasksBlock extends MarkdownRenderChild {
         void this.toggleDone(task);
       });
 
-      row.createSpan({
-        cls: "dtp-today-time",
-        text: task.start !== null && task.end !== null ? `${minutesToHHMM(task.start)} – ${minutesToHHMM(task.end)}` : "時刻なし",
-      });
-
       const body = row.createDiv({ cls: "dtp-today-body" });
-      const title = body.createEl("a", {
+      const line = body.createDiv({ cls: "dtp-today-line" });
+      const title = line.createEl("a", {
         cls: "dtp-today-name",
         text: (task.forwarded ? "▶ " : "") + (stripTags(task.title) || "(無題)"),
         href: "#",
@@ -124,9 +117,9 @@ export class TodayTasksBlock extends MarkdownRenderChild {
         ev.preventDefault();
         void this.openTimeline(task);
       });
-      if (isNow) body.createSpan({ cls: "dtp-today-now", text: "● 今" });
+      if (isNow) line.createSpan({ cls: "dtp-today-now", text: "● 今" });
       for (const tag of task.tags) {
-        const chip = body.createSpan({ cls: "dtp-today-tag", text: tag });
+        const chip = line.createSpan({ cls: "dtp-today-tag", text: tag });
         const color = colorForTags([tag], this.plugin.settings.tagColors);
         if (color) {
           chip.style.backgroundColor = color;
@@ -134,6 +127,7 @@ export class TodayTasksBlock extends MarkdownRenderChild {
           if (fg) chip.style.color = fg;
         }
       }
+      if (task.start !== null) line.createSpan({ cls: "dtp-today-time", text: minutesToHHMM(task.start) });
       if (task.project) {
         const pj = body.createEl("a", { cls: "dtp-today-project", text: projectDisplayName(task.project), href: "#" });
         pj.addEventListener("click", (ev) => {
@@ -142,31 +136,44 @@ export class TodayTasksBlock extends MarkdownRenderChild {
         });
       }
 
-      const sp = stepProgress(task);
-      if (sp) {
-        const prog = row.createSpan({ cls: "dtp-today-steps", text: `${sp.done}/${sp.total}` });
-        const bar = prog.createSpan({ cls: "dtp-today-bar" });
-        bar.createSpan({ cls: "dtp-today-bar-fill" }).style.width = `${Math.round(sp.ratio * 100)}%`;
-      }
+      // ステップ = 子のチェックボックス（字下げ）
+      task.steps.forEach((step, i) => {
+        if (!step.text.trim()) return;
+        const child = el.createDiv({ cls: "dtp-today-item is-child" });
+        child.toggleClass("is-done", step.done);
+        const scb = child.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox dtp-today-check" });
+        scb.checked = step.done;
+        scb.disabled = task.forwarded;
+        scb.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          void this.toggleStep(task, i);
+        });
+        child.createDiv({ cls: "dtp-today-body" }).createSpan({ cls: "dtp-today-name", text: step.text });
+      });
     }
+  }
+
+  /** ステップの完了 ⇄ 未完了 */
+  private async toggleStep(task: Task, index: number): Promise<void> {
+    if (this.busy || task.forwarded) return;
+    const steps = task.steps.map((st, i) => (i === index ? { ...st, done: !st.done } : st));
+    await this.save(task, { title: task.title, start: task.start, end: task.end, done: task.done, steps });
   }
 
   /** 完了 ⇄ 未完了。完了にしたときはタイムラインと同じく実績を自動で入れる */
   private async toggleDone(task: Task): Promise<void> {
     if (this.busy || task.forwarded) return;
+    let data: TaskDraft = { title: task.title, start: task.start, end: task.end, done: !task.done };
+    if (this.plugin.settings.autoRecordActual) {
+      const auto = computeAutoActual(task, data, task.done, isTodayKey(this.date) ? nowMinutes() : null, this.tasks);
+      if (auto) data = { ...data, actual: auto };
+    }
+    await this.save(task, data);
+  }
+
+  private async save(task: Task, data: TaskDraft): Promise<void> {
     this.busy = true;
     try {
-      let data: TaskDraft = { title: task.title, start: task.start, end: task.end, done: !task.done };
-      if (this.plugin.settings.autoRecordActual) {
-        const auto = computeAutoActual(
-          task,
-          data,
-          task.done,
-          isTodayKey(this.date) ? nowMinutes() : null,
-          this.tasks
-        );
-        if (auto) data = { ...data, actual: auto };
-      }
       const ok = await this.plugin.store.update(this.date, task, data);
       if (!ok) new Notice("タスクが見つかりませんでした。ノートが変更された可能性があります。");
     } catch (e) {
