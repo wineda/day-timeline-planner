@@ -3937,3 +3937,138 @@ body.is-mobile .modal.dt-modal .modal-content {
   -webkit-overflow-scrolling: touch;
 }
 
+
+/* ===== 今日のタスクの埋め込み（```dtp-today```） ===== */
+
+.dtp-today {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
+  padding: 8px 12px 6px;
+  margin: 4px 0 14px;
+}
+
+.dtp-today-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.dtp-today-title {
+  font-weight: 600;
+}
+
+.dtp-today-meta {
+  font-size: var(--font-smallest);
+  color: var(--text-muted);
+}
+
+.dtp-today-open {
+  margin-left: 10px;
+}
+
+.dtp-today-empty {
+  color: var(--text-muted);
+  font-size: var(--font-small);
+  padding: 4px 0;
+}
+
+.dtp-today-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+
+.dtp-today-row.is-now {
+  background: var(--background-modifier-hover);
+  box-shadow: inset 3px 0 0 var(--interactive-accent);
+}
+
+.dtp-today-check {
+  flex: none;
+  margin: 0;
+}
+
+.dtp-today-time {
+  flex: none;
+  width: 7.2em;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-small);
+}
+
+.dtp-today-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.dtp-today-name {
+  color: var(--text-normal);
+  text-decoration: none;
+}
+
+.dtp-today-name:hover {
+  text-decoration: underline;
+}
+
+.dtp-today-row.is-done .dtp-today-name,
+.dtp-today-row.is-done .dtp-today-time,
+.dtp-today-row.is-forwarded .dtp-today-name,
+.dtp-today-row.is-forwarded .dtp-today-time {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.dtp-today-now {
+  font-size: var(--font-smallest);
+  color: var(--interactive-accent);
+}
+
+.dtp-today-tag {
+  font-size: var(--font-smallest);
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--background-modifier-border);
+  color: var(--text-muted);
+}
+
+.dtp-today-project {
+  font-size: var(--font-smallest);
+  max-width: 22em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dtp-today-steps {
+  flex: none;
+  font-size: var(--font-smallest);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dtp-today-bar {
+  display: inline-block;
+  width: 44px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--background-modifier-border);
+  overflow: hidden;
+}
+
+.dtp-today-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--interactive-accent);
+}

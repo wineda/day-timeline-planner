@@ -1,0 +1,193 @@
+/**
+ * 「今日のタスク」の埋め込み（```dtp-today``` コードブロック）。
+ * ホームなど任意のノートに、今日の日付ノートのタスクを時刻順に一覧で出す。
+ * チェックで完了／未完了を切り替え（タイムラインと同じく実績の自動記録あり）、
+ * タイトルでタイムラインのそのタスクへ移動する。日付ノートの書き換えは store を通す
+ */
+import { MarkdownRenderChild, Notice, TAbstractFile, debounce } from "obsidian";
+import type DayTimelinePlugin from "./main";
+import { stepProgress, type Task, type TaskDraft } from "./model";
+import { computeAutoActual } from "./auto-actual";
+import { colorForTags } from "./settings";
+import { projectDisplayName } from "./project";
+import { contrastTextColor, dateKey, errorText, formatDuration, minutesToHHMM, nowMinutes, startOfDay, stripTags } from "./util";
+
+export const TODAY_BLOCK_LANG = "dtp-today";
+
+/** 時刻順（時刻なしは後ろ、元の並びを保つ） */
+function byTime(a: Task, b: Task): number {
+  const sa = a.start ?? Number.POSITIVE_INFINITY;
+  const sb = b.start ?? Number.POSITIVE_INFINITY;
+  return sa - sb;
+}
+
+export class TodayTasksBlock extends MarkdownRenderChild {
+  private date = startOfDay(new Date());
+  private tasks: Task[] = [];
+  private busy = false;
+  private readonly reloadDebounced = debounce(() => void this.reload(), 300, true);
+
+  constructor(
+    containerEl: HTMLElement,
+    private plugin: DayTimelinePlugin
+  ) {
+    super(containerEl);
+  }
+
+  onload(): void {
+    this.containerEl.addClass("dtp-today");
+    const onFile = (f: TAbstractFile) => {
+      if (f.path === this.plugin.store.pathFor(this.date)) this.reloadDebounced();
+    };
+    this.registerEvent(this.plugin.app.vault.on("modify", onFile));
+    this.registerEvent(this.plugin.app.vault.on("create", onFile));
+    this.registerEvent(this.plugin.app.vault.on("delete", onFile));
+    // 日付の切り替わりと「今」の強調の更新
+    this.registerInterval(
+      window.setInterval(() => {
+        if (dateKey(startOfDay(new Date())) !== dateKey(this.date)) void this.reload();
+        else this.render();
+      }, 60_000)
+    );
+    void this.reload();
+  }
+
+  private async reload(): Promise<void> {
+    this.date = startOfDay(new Date());
+    try {
+      const day = await this.plugin.store.load(this.date);
+      this.tasks = [...day.tasks].sort(byTime);
+    } catch (e) {
+      console.error(e);
+      this.tasks = [];
+    }
+    this.render();
+  }
+
+  private render(): void {
+    const el = this.containerEl;
+    el.empty();
+    const today = isTodayKey(this.date);
+    const now = nowMinutes();
+
+    const head = el.createDiv({ cls: "dtp-today-head" });
+    head.createSpan({
+      cls: "dtp-today-title",
+      text: `今日 ${this.date.getMonth() + 1}/${this.date.getDate()}（${"日月火水木金土"[this.date.getDay()]}）`,
+    });
+    const meta = head.createSpan({ cls: "dtp-today-meta" });
+    const open = this.tasks.filter((t) => !t.done && !t.forwarded);
+    const planned = this.tasks.reduce(
+      (sum, t) => sum + (t.start !== null && t.end !== null ? Math.max(0, t.end - t.start) : 0),
+      0
+    );
+    meta.appendText(`残り ${open.length} 件` + (planned ? ` ・ 予定 ${formatDuration(planned)}` : ""));
+    const link = meta.createEl("a", { cls: "dtp-today-open", text: "タイムラインで開く ›", href: "#" });
+    link.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      void this.openTimeline(null);
+    });
+
+    if (!this.tasks.length) {
+      el.createDiv({ cls: "dtp-today-empty", text: "今日のタスクはありません" });
+      return;
+    }
+
+    for (const task of this.tasks) {
+      const row = el.createDiv({ cls: "dtp-today-row" });
+      row.toggleClass("is-done", task.done);
+      row.toggleClass("is-forwarded", task.forwarded);
+      const isNow =
+        today && !task.done && task.start !== null && task.end !== null && task.start <= now && now < task.end;
+      row.toggleClass("is-now", isNow);
+
+      const cb = row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox dtp-today-check" });
+      cb.checked = task.done;
+      cb.disabled = task.forwarded;
+      cb.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        void this.toggleDone(task);
+      });
+
+      row.createSpan({
+        cls: "dtp-today-time",
+        text: task.start !== null && task.end !== null ? `${minutesToHHMM(task.start)} – ${minutesToHHMM(task.end)}` : "時刻なし",
+      });
+
+      const body = row.createDiv({ cls: "dtp-today-body" });
+      const title = body.createEl("a", {
+        cls: "dtp-today-name",
+        text: (task.forwarded ? "▶ " : "") + (stripTags(task.title) || "(無題)"),
+        href: "#",
+      });
+      title.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        void this.openTimeline(task);
+      });
+      if (isNow) body.createSpan({ cls: "dtp-today-now", text: "● 今" });
+      for (const tag of task.tags) {
+        const chip = body.createSpan({ cls: "dtp-today-tag", text: tag });
+        const color = colorForTags([tag], this.plugin.settings.tagColors);
+        if (color) {
+          chip.style.backgroundColor = color;
+          const fg = contrastTextColor(color);
+          if (fg) chip.style.color = fg;
+        }
+      }
+      if (task.project) {
+        const pj = body.createEl("a", { cls: "dtp-today-project", text: projectDisplayName(task.project), href: "#" });
+        pj.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          void this.plugin.openProject(task.project as string);
+        });
+      }
+
+      const sp = stepProgress(task);
+      if (sp) {
+        const prog = row.createSpan({ cls: "dtp-today-steps", text: `${sp.done}/${sp.total}` });
+        const bar = prog.createSpan({ cls: "dtp-today-bar" });
+        bar.createSpan({ cls: "dtp-today-bar-fill" }).style.width = `${Math.round(sp.ratio * 100)}%`;
+      }
+    }
+  }
+
+  /** 完了 ⇄ 未完了。完了にしたときはタイムラインと同じく実績を自動で入れる */
+  private async toggleDone(task: Task): Promise<void> {
+    if (this.busy || task.forwarded) return;
+    this.busy = true;
+    try {
+      let data: TaskDraft = { title: task.title, start: task.start, end: task.end, done: !task.done };
+      if (this.plugin.settings.autoRecordActual) {
+        const auto = computeAutoActual(
+          task,
+          data,
+          task.done,
+          isTodayKey(this.date) ? nowMinutes() : null,
+          this.tasks
+        );
+        if (auto) data = { ...data, actual: auto };
+      }
+      const ok = await this.plugin.store.update(this.date, task, data);
+      if (!ok) new Notice("タスクが見つかりませんでした。ノートが変更された可能性があります。");
+    } catch (e) {
+      console.error(e);
+      new Notice("タスクを保存できませんでした: " + errorText(e));
+    } finally {
+      this.busy = false;
+    }
+    await this.reload();
+  }
+
+  /** タイムラインを開き、指定があればそのタスクを見せる */
+  private async openTimeline(task: Task | null): Promise<void> {
+    await this.plugin.activateView();
+    const view = this.plugin.getTimelineView();
+    if (!view) return;
+    if (task) view.revealTask(this.date, task);
+    else view.showDate(this.date);
+  }
+}
+
+function isTodayKey(d: Date): boolean {
+  return dateKey(d) === dateKey(startOfDay(new Date()));
+}
