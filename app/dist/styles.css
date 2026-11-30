@@ -3939,13 +3939,13 @@ body.is-mobile .modal.dt-modal .modal-content {
 
 
 /* ===== 今日のタスクの埋め込み（```dtp-today```） ===== */
+/* 下に並ぶ Tasks の一覧と同じ「区切り線のある行」で、ステップは字下げした子。背景だけ一段明るくして区別する */
 
 .dtp-today {
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
   background: var(--background-secondary);
-  padding: 8px 12px 6px;
-  margin: 4px 0 14px;
+  border-radius: 10px;
+  padding: 6px 12px 8px;
+  margin: 4px 0 16px;
 }
 
 .dtp-today-head {
@@ -3953,8 +3953,7 @@ body.is-mobile .modal.dt-modal .modal-content {
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 4px;
+  padding: 4px 0 6px;
 }
 
 .dtp-today-title {
@@ -3962,53 +3961,56 @@ body.is-mobile .modal.dt-modal .modal-content {
 }
 
 .dtp-today-meta {
-  font-size: var(--font-smallest);
+  flex: none;
+  font-size: var(--font-small);
   color: var(--text-muted);
 }
 
 .dtp-today-open {
-  margin-left: 10px;
+  margin-left: 8px;
 }
 
 .dtp-today-empty {
   color: var(--text-muted);
   font-size: var(--font-small);
-  padding: 4px 0;
+  padding: 6px 0;
 }
 
-.dtp-today-row {
+.dtp-today-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
-  padding: 4px 6px;
-  border-radius: 5px;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.dtp-today-row.is-now {
+.dtp-today-item.is-child {
+  margin-left: 1.8em;
+  padding: 5px 4px;
+}
+
+.dtp-today-item.is-now {
   background: var(--background-modifier-hover);
   box-shadow: inset 3px 0 0 var(--interactive-accent);
+  border-radius: 4px;
 }
 
 .dtp-today-check {
   flex: none;
-  margin: 0;
-}
-
-.dtp-today-time {
-  flex: none;
-  width: 7.2em;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--font-small);
+  margin: 0.2em 0 0;
 }
 
 .dtp-today-body {
   flex: 1;
   min-width: 0;
+  line-height: 1.45;
+}
+
+.dtp-today-line {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 2px 8px;
+  gap: 2px 6px;
 }
 
 .dtp-today-name {
@@ -4016,14 +4018,12 @@ body.is-mobile .modal.dt-modal .modal-content {
   text-decoration: none;
 }
 
-.dtp-today-name:hover {
+a.dtp-today-name:hover {
   text-decoration: underline;
 }
 
-.dtp-today-row.is-done .dtp-today-name,
-.dtp-today-row.is-done .dtp-today-time,
-.dtp-today-row.is-forwarded .dtp-today-name,
-.dtp-today-row.is-forwarded .dtp-today-time {
+.dtp-today-item.is-done .dtp-today-name,
+.dtp-today-item.is-forwarded .dtp-today-name {
   color: var(--text-faint);
   text-decoration: line-through;
 }
@@ -4039,36 +4039,20 @@ body.is-mobile .modal.dt-modal .modal-content {
   border-radius: 9px;
   background: var(--background-modifier-border);
   color: var(--text-muted);
-}
-
-.dtp-today-project {
-  font-size: var(--font-smallest);
-  max-width: 22em;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dtp-today-steps {
-  flex: none;
+.dtp-today-time {
   font-size: var(--font-smallest);
   color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  font-variant-numeric: tabular-nums;
 }
 
-.dtp-today-bar {
-  display: inline-block;
-  width: 44px;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--background-modifier-border);
-  overflow: hidden;
-}
-
-.dtp-today-bar-fill {
+.dtp-today-project {
   display: block;
-  height: 100%;
-  background: var(--interactive-accent);
+  text-decoration: none;
+  font-size: var(--font-smallest);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
