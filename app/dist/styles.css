@@ -2518,8 +2518,15 @@ body.is-mobile .modal.dt-modal.dt-modal-compact .modal-content {
 /* ---------- クイック追加（モバイルの追加時。TickTick の追加シートと同じ） ----------
    タイトル 1 行と、その下の並び（日時 → タグ → プロジェクト → ⋯ … 追加）だけを出す。
    欄は通常の構成のまま作ってあり、使わないものをここで隠す（⋯ で全部の欄に広げると .dt-modal-quick が外れる） */
+/* 位置: 画面の下。キーボードが出ている間はそのすぐ上（--dt-kb は modal.ts の dockAboveKeyboard が入れるキーボードの高さ）。
+   親指の届く位置で、入力から「追加」までを済ませられるようにする。日時やタグの欄は上へ向かって開く */
 body.is-mobile .modal.dt-modal.dt-modal-quick {
   padding-top: 10px !important;
+  top: auto !important;
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--dt-kb, 0px)) !important;
+  max-height: calc(100vh - 80px - var(--dt-kb, 0px)) !important;
+  max-height: calc(100dvh - 80px - env(safe-area-inset-top, 0px) - var(--dt-kb, 0px)) !important;
+  transition: bottom 0.12s ease-out;
 }
 .dt-modal-quick .dt-m-top,
 .dt-modal-quick .dt-m-date-row,

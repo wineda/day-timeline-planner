@@ -89,6 +89,67 @@ type ProjectChoice =
  * カードは画面の上を基準に置いてあるので、キーボードが出ても上半分は見える。
  * 縮めたあと、フォーカスした欄が見える位置までスクロールする。戻り値は後片付け（閉じるときに呼ぶ）
  */
+/** 文字を打つ入力欄か（フォーカスするとキーボードが出る欄。日付・時刻のピッカーやチェックは除く） */
+function isTextInput(t: EventTarget | null): t is HTMLElement {
+  return (
+    t instanceof HTMLTextAreaElement ||
+    (t instanceof HTMLInputElement && !["date", "time", "checkbox", "button"].includes(t.type))
+  );
+}
+
+/** キーボードの高さが分からない端末での見積もり（画面の高さに対する割合。日本語のテンキー配列で 4 割ほど） */
+const KEYBOARD_RATIO = 0.42;
+
+/**
+ * モバイルのクイック追加: カードを画面の下（キーボードが出ている間はそのすぐ上）に置く。
+ * 親指の届く位置で、タイトルの入力から「追加」までを済ませられるようにするため（TickTick の追加シートと同じ位置）。
+ * キーボードの高さは CSS 変数 --dt-kb に入れ、CSS がカードの bottom に足す。高さの求め方は 3 通り:
+ *  1. 画面（レイアウト）ごと縮む端末 … 下基準のままでキーボードの上に来るので 0
+ *  2. 見えている範囲（visualViewport）だけが縮む端末 … 縮んだぶん
+ *  3. どちらも変わらない端末 … 文字の入力欄にフォーカスがある間、画面の高さの KEYBOARD_RATIO を見積もりとして使う
+ * 戻り値は後片付け
+ */
+function dockAboveKeyboard(modal: Modal): () => void {
+  const el = modal.modalEl;
+  const vv = window.visualViewport;
+  let base = window.innerHeight; // キーボードが出ていないときの高さ（見た中で最大のもの）
+  const timers = new Set<number>();
+  const update = () => {
+    base = Math.max(base, window.innerHeight);
+    const active = activeDocument.activeElement;
+    const typing = isTextInput(active) && el.contains(active);
+    const covered = vv ? window.innerHeight - vv.height - vv.offsetTop : 0;
+    let inset = 0;
+    if (covered > 80) inset = covered;
+    else if (base - window.innerHeight > 80) inset = 0;
+    else if (typing) inset = Math.round(base * KEYBOARD_RATIO);
+    el.style.setProperty("--dt-kb", `${Math.round(inset)}px`);
+  };
+  const later = () => {
+    // フォーカスの移動やキーボードの開閉が落ち着いてから測り直す
+    for (const d of [0, 150, 400]) {
+      const id = window.setTimeout(() => {
+        timers.delete(id);
+        update();
+      }, d);
+      timers.add(id);
+    }
+  };
+  el.addEventListener("focusin", later);
+  el.addEventListener("focusout", later);
+  window.addEventListener("resize", update);
+  vv?.addEventListener("resize", update);
+  later();
+  return () => {
+    el.removeEventListener("focusin", later);
+    el.removeEventListener("focusout", later);
+    window.removeEventListener("resize", update);
+    vv?.removeEventListener("resize", update);
+    for (const id of timers) window.clearTimeout(id);
+    el.style.removeProperty("--dt-kb");
+  };
+}
+
 function trackKeyboard(modal: Modal): () => void {
   if (!Platform.isMobile) return () => {};
   const el = modal.modalEl;
@@ -100,9 +161,6 @@ function trackKeyboard(modal: Modal): () => void {
     }, delay);
     timers.add(id);
   };
-  const isTextInput = (t: EventTarget | null): t is HTMLElement =>
-    t instanceof HTMLTextAreaElement ||
-    (t instanceof HTMLInputElement && !["date", "time", "checkbox", "button"].includes(t.type));
   let focused = false;
   const paint = () => el.toggleClass("is-keyboard-focus", focused);
   const reveal = (target: HTMLElement) => {
@@ -209,6 +267,8 @@ export class TaskModal extends Modal {
   private quick: boolean;
   /** 全部の欄に広げた直後は、タイトルへ自動フォーカスしない（キーボードで欄が隠れるため） */
   private skipAutoFocus = false;
+  /** クイック追加: キーボードの上に置く追従をやめる（閉じるとき・全部の欄に広げるときに呼ぶ） */
+  private undock: (() => void) | null = null;
 
   constructor(app: App, opts: TaskModalOptions) {
     super(app);
@@ -323,6 +383,7 @@ export class TaskModal extends Modal {
         this.modalEl.addClass("dt-modal-mobile");
         this.containerEl.addClass("dt-modal-container-mobile"); // 暗幕とカードの位置の指定用（:has に頼らない）
         this.untrackKeyboard = trackKeyboard(this); // 入力中はカードの高さを画面の半分に抑える
+        if (this.quick) this.undock = dockAboveKeyboard(this); // クイック追加は下（キーボードのすぐ上）に置く
       }
       this.titleEl.addClass("dt-m-hidden-title"); // 見出しは上部バーに置き換える
       // Obsidian 本体が付ける × は取り除く（PC は上部バーの ×、モバイルは ⋮ の「閉じる」・外側のタップ・戻るボタンで閉じる）。
@@ -948,6 +1009,8 @@ export class TaskModal extends Modal {
   onClose(): void {
     this.untrackKeyboard?.();
     this.untrackKeyboard = null;
+    this.undock?.();
+    this.undock = null;
     if (this.autosaveTimer !== null) {
       window.clearTimeout(this.autosaveTimer);
       this.autosaveTimer = null;
@@ -1007,6 +1070,8 @@ export class TaskModal extends Modal {
     this.skipAutoFocus = true;
     this.untrackKeyboard?.();
     this.untrackKeyboard = null;
+    this.undock?.();
+    this.undock = null;
     this.modalEl.removeClass("is-keyboard-focus");
     this.contentEl.empty();
     this.onOpen();
