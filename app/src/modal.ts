@@ -89,6 +89,67 @@ type ProjectChoice =
  * カードは画面の上を基準に置いてあるので、キーボードが出ても上半分は見える。
  * 縮めたあと、フォーカスした欄が見える位置までスクロールする。戻り値は後片付け（閉じるときに呼ぶ）
  */
+/** 文字を打つ入力欄か（フォーカスするとキーボードが出る欄。日付・時刻のピッカーやチェックは除く） */
+function isTextInput(t: EventTarget | null): t is HTMLElement {
+  return (
+    t instanceof HTMLTextAreaElement ||
+    (t instanceof HTMLInputElement && !["date", "time", "checkbox", "button"].includes(t.type))
+  );
+}
+
+/** キーボードの高さが分からない端末での見積もり（画面の高さに対する割合。日本語のテンキー配列で 4 割ほど） */
+const KEYBOARD_RATIO = 0.42;
+
+/**
+ * モバイルのクイック追加: カードを画面の下（キーボードが出ている間はそのすぐ上）に置く。
+ * 親指の届く位置で、タイトルの入力から「追加」までを済ませられるようにするため（TickTick の追加シートと同じ位置）。
+ * キーボードの高さは CSS 変数 --dt-kb に入れ、CSS がカードの bottom に足す。高さの求め方は 3 通り:
+ *  1. 画面（レイアウト）ごと縮む端末 … 下基準のままでキーボードの上に来るので 0
+ *  2. 見えている範囲（visualViewport）だけが縮む端末 … 縮んだぶん
+ *  3. どちらも変わらない端末 … 文字の入力欄にフォーカスがある間、画面の高さの KEYBOARD_RATIO を見積もりとして使う
+ * 戻り値は後片付け
+ */
+function dockAboveKeyboard(modal: Modal): () => void {
+  const el = modal.modalEl;
+  const vv = window.visualViewport;
+  let base = window.innerHeight; // キーボードが出ていないときの高さ（見た中で最大のもの）
+  const timers = new Set<number>();
+  const update = () => {
+    base = Math.max(base, window.innerHeight);
+    const active = activeDocument.activeElement;
+    const typing = isTextInput(active) && el.contains(active);
+    const covered = vv ? window.innerHeight - vv.height - vv.offsetTop : 0;
+    let inset = 0;
+    if (covered > 80) inset = covered;
+    else if (base - window.innerHeight > 80) inset = 0;
+    else if (typing) inset = Math.round(base * KEYBOARD_RATIO);
+    el.style.setProperty("--dt-kb", `${Math.round(inset)}px`);
+  };
+  const later = () => {
+    // フォーカスの移動やキーボードの開閉が落ち着いてから測り直す
+    for (const d of [0, 150, 400]) {
+      const id = window.setTimeout(() => {
+        timers.delete(id);
+        update();
+      }, d);
+      timers.add(id);
+    }
+  };
+  el.addEventListener("focusin", later);
+  el.addEventListener("focusout", later);
+  window.addEventListener("resize", update);
+  vv?.addEventListener("resize", update);
+  later();
+  return () => {
+    el.removeEventListener("focusin", later);
+    el.removeEventListener("focusout", later);
+    window.removeEventListener("resize", update);
+    vv?.removeEventListener("resize", update);
+    for (const id of timers) window.clearTimeout(id);
+    el.style.removeProperty("--dt-kb");
+  };
+}
+
 function trackKeyboard(modal: Modal): () => void {
   if (!Platform.isMobile) return () => {};
   const el = modal.modalEl;
@@ -100,9 +161,6 @@ function trackKeyboard(modal: Modal): () => void {
     }, delay);
     timers.add(id);
   };
-  const isTextInput = (t: EventTarget | null): t is HTMLElement =>
-    t instanceof HTMLTextAreaElement ||
-    (t instanceof HTMLInputElement && !["date", "time", "checkbox", "button"].includes(t.type));
   let focused = false;
   const paint = () => el.toggleClass("is-keyboard-focus", focused);
   const reveal = (target: HTMLElement) => {
@@ -202,10 +260,20 @@ export class TaskModal extends Modal {
   private refreshDuration: (() => void) | null = null;
   /** モバイル: キーボードの追従をやめる（閉じるときに呼ぶ） */
   private untrackKeyboard: (() => void) | null = null;
+  /**
+   * モバイルの追加時は「クイック追加」の形で出す（TickTick の追加シートと同じ。タイトル 1 行 + 下に日時・タグ・プロジェクト・⋯・追加）。
+   * 説明・ステップ・誰の予定か・チケットなどは ⋯ で全部の欄（従来の形）に広げてから入れる
+   */
+  private quick: boolean;
+  /** 全部の欄に広げた直後は、タイトルへ自動フォーカスしない（キーボードで欄が隠れるため） */
+  private skipAutoFocus = false;
+  /** クイック追加: キーボードの上に置く追従をやめる（閉じるとき・全部の欄に広げるときに呼ぶ） */
+  private undock: (() => void) | null = null;
 
   constructor(app: App, opts: TaskModalOptions) {
     super(app);
     this.opts = opts;
+    this.quick = Platform.isMobile && opts.mode === "create";
     this.done = opts.initial.done;
     this.reminder = opts.initial.reminder ?? null;
     this.result = opts.initial.result ?? "";
@@ -310,10 +378,12 @@ export class TaskModal extends Modal {
     let ownerHost!: HTMLElement;
     {
       this.modalEl.addClass("dt-modal-compact");
+      this.modalEl.toggleClass("dt-modal-quick", this.quick);
       if (mobile) {
         this.modalEl.addClass("dt-modal-mobile");
         this.containerEl.addClass("dt-modal-container-mobile"); // 暗幕とカードの位置の指定用（:has に頼らない）
         this.untrackKeyboard = trackKeyboard(this); // 入力中はカードの高さを画面の半分に抑える
+        if (this.quick) this.undock = dockAboveKeyboard(this); // クイック追加は下（キーボードのすぐ上）に置く
       }
       this.titleEl.addClass("dt-m-hidden-title"); // 見出しは上部バーに置き換える
       // Obsidian 本体が付ける × は取り除く（PC は上部バーの ×、モバイルは ⋮ の「閉じる」・外側のタップ・戻るボタンで閉じる）。
@@ -453,7 +523,9 @@ export class TaskModal extends Modal {
         if (this.opts.dateField) {
           const d = this.parseDateText();
           if (d) set = true;
-          parts.push(d ? moment(d).format("M月D日(ddd)") : this.opts.dateField.allowEmpty ? "日付未定" : "日付を入力");
+          // クイック追加は幅が狭いので、今日・明日は短く書く
+          const near = d && this.quick ? ["今日", "明日"][moment(d).startOf("day").diff(moment().startOf("day"), "days")] : undefined;
+          parts.push(d ? near ?? moment(d).format("M月D日(ddd)") : this.opts.dateField.allowEmpty ? "日付未定" : "日付を入力");
         } else if (this.opts.dateLabel) {
           parts.push(this.opts.dateLabel);
           set = true;
@@ -466,10 +538,11 @@ export class TaskModal extends Modal {
         } else if (r.start === null) {
           parts.push("時刻なし");
         } else {
-          parts.push(`${minutesToHHMM(r.start)} - ${minutesToHHMM(r.end as number)}`);
+          const sep = this.quick ? "-" : " - "; // クイック追加は幅が狭いので詰める
+          parts.push(`${minutesToHHMM(r.start)}${sep}${minutesToHHMM(r.end as number)}`);
           set = true;
         }
-        schedText.setText(parts.join(", "));
+        schedText.setText(parts.join(this.quick ? " " : ", "));
         sched.toggleClass("is-error", error);
         sched.toggleClass("is-set", set);
       };
@@ -505,13 +578,13 @@ export class TaskModal extends Modal {
     const titleSetting = new Setting(titleHost).setName("タイトル");
     titleSetting.settingEl.addClass("dt-title-setting");
     titleSetting.addText((t) => {
-      t.setPlaceholder("タスクの名前")
+      t.setPlaceholder(this.quick ? "何をしますか？" : "タスクの名前")
         .setValue(this.title)
         .onChange((v) => (this.title = v));
       t.inputEl.addClass("dt-title-input");
       t.inputEl.addEventListener("keydown", onKey);
       // モバイルの編集時は自動フォーカスしない（開くたびにキーボードが出て内容が隠れるため）
-      if (!mobile || this.opts.mode === "create") {
+      if ((!mobile || this.opts.mode === "create") && !this.skipAutoFocus) {
         window.setTimeout(() => {
           t.inputEl.focus();
           t.inputEl.select();
@@ -902,6 +975,7 @@ export class TaskModal extends Modal {
       retroSetting.settingEl.addClass("dt-retro-setting");
       textarea(retroSetting.controlEl, "", 1, 100000, "", () => this.retrospective.replace(/ \/ /g, "\n"), (v) => (this.retrospective = v));
     }
+    if (this.quick) this.buildQuickBar(toolIcons.get("tag") ?? null);
     if (mobile) {
       // 保存の状態はツールバーの右端に小さく（失敗したときだけ見える）
       if (this.autosaveOn) this.autosaveStatusEl = toolbar.createDiv("dt-m-status");
@@ -935,6 +1009,8 @@ export class TaskModal extends Modal {
   onClose(): void {
     this.untrackKeyboard?.();
     this.untrackKeyboard = null;
+    this.undock?.();
+    this.undock = null;
     if (this.autosaveTimer !== null) {
       window.clearTimeout(this.autosaveTimer);
       this.autosaveTimer = null;
@@ -942,6 +1018,63 @@ export class TaskModal extends Modal {
     if (this.autosaveOn) this.saveOnClose();
     this.contentEl.empty();
     this.opts.onClose?.();
+  }
+
+  // ---------- クイック追加（モバイルの追加時） ----------
+
+  /**
+   * クイック追加の下の並び: 日時 → タグ → プロジェクト → ⋯（全部の欄）… 追加。
+   * 欄そのものは通常の構成で作ってあるので、使うボタンだけをここへ移し、残りは CSS で隠す
+   */
+  private buildQuickBar(tagTool: HTMLElement | null): void {
+    const { contentEl } = this;
+    const bar = contentEl.createDiv("dt-q-bar");
+    const withIcon = (el: HTMLElement | null, icon: string) => {
+      if (!el) return;
+      const span = createSpan("dt-q-icon");
+      setIcon(span, iconName(icon));
+      el.prepend(span);
+      bar.appendChild(el);
+    };
+    withIcon(contentEl.querySelector<HTMLElement>(".dt-m-date-btn"), "calendar");
+    if (tagTool) bar.appendChild(tagTool);
+    const projectBtn = contentEl.querySelector<HTMLElement>(".dt-m-project-btn");
+    withIcon(projectBtn, "folder");
+    const pills = contentEl.querySelector<HTMLElement>(".dt-m-tag-row");
+    if (projectBtn && pills) {
+      // 並びのボタンはアイコンだけにして、選んだプロジェクトの名前はタイトルの下の札で見せる（タグの札と同じ並び）
+      const pill = pills.createEl("button", { cls: ["dt-m-tag-pill", "dt-q-project-pill"], attr: { type: "button" } });
+      setIcon(pill.createSpan("dt-q-icon"), iconName("folder"));
+      const text = pill.createSpan("dt-m-tag-text");
+      pill.onclick = () => projectBtn.click();
+      const paintButton = this.onProjectChanged;
+      const paint = () => {
+        paintButton?.();
+        text.setText(this.project ? this.projectLabel(this.project) : "");
+        pill.toggleClass("is-hidden", !this.project);
+      };
+      this.onProjectChanged = paint;
+      paint();
+    }
+    const more = bar.createEl("button", { cls: "dt-m-tool", attr: { type: "button", "aria-label": "すべての欄を開く" } });
+    more.setAttr("title", "説明・ステップ・リマインドなど、すべての欄を開きます。");
+    setIcon(more, iconName("more-horizontal"));
+    more.onclick = () => this.expandFromQuick();
+    const cta = contentEl.querySelector<HTMLElement>(".dt-m-top-cta");
+    if (cta) bar.appendChild(cta);
+  }
+
+  /** クイック追加から全部の欄（従来の形）へ広げる。入力済みの内容はそのまま引き継ぐ */
+  private expandFromQuick(): void {
+    this.quick = false;
+    this.skipAutoFocus = true;
+    this.untrackKeyboard?.();
+    this.untrackKeyboard = null;
+    this.undock?.();
+    this.undock = null;
+    this.modalEl.removeClass("is-keyboard-focus");
+    this.contentEl.empty();
+    this.onOpen();
   }
 
   // ---------- 実績の注意（合計と、同じ日の他のタスクとの重複） ----------

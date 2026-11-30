@@ -14,6 +14,7 @@ const ICON_RENAMES: Record<string, string[]> = {
   "check-circle-2": ["circle-check-big", "circle-check"],
   "check-square": ["square-check-big", "square-check"],
   "more-vertical": ["ellipsis-vertical"],
+  "more-horizontal": ["ellipsis"],
   "stop-circle": ["circle-stop"],
   "pie-chart": ["chart-pie"],
   // 表示モードの切替（週の列を模したアイコン）。どの名前も無い環境でも

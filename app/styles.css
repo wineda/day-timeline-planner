@@ -2515,6 +2515,134 @@ body.is-mobile .modal.dt-modal.dt-modal-compact .modal-content {
   padding: 6px 0;
 }
 
+/* ---------- クイック追加（モバイルの追加時。TickTick の追加シートと同じ） ----------
+   タイトル 1 行と、その下の並び（日時 → タグ → プロジェクト → ⋯ … 追加）だけを出す。
+   欄は通常の構成のまま作ってあり、使わないものをここで隠す（⋯ で全部の欄に広げると .dt-modal-quick が外れる） */
+/* 位置: 画面の下。キーボードが出ている間はそのすぐ上（--dt-kb は modal.ts の dockAboveKeyboard が入れるキーボードの高さ）。
+   親指の届く位置で、入力から「追加」までを済ませられるようにする。日時やタグの欄は上へ向かって開く */
+body.is-mobile .modal.dt-modal.dt-modal-quick {
+  padding-top: 10px !important;
+  top: auto !important;
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--dt-kb, 0px)) !important;
+  max-height: calc(100vh - 80px - var(--dt-kb, 0px)) !important;
+  max-height: calc(100dvh - 80px - env(safe-area-inset-top, 0px) - var(--dt-kb, 0px)) !important;
+  transition: bottom 0.12s ease-out;
+}
+.dt-modal-quick .dt-m-top,
+.dt-modal-quick .dt-m-date-row,
+.dt-modal-quick .dt-m-duration,
+.dt-modal-quick .dt-m-memo,
+.dt-modal-quick .dt-m-steps,
+.dt-modal-quick .dt-m-extra,
+.dt-modal-quick .dt-m-toolbar {
+  display: none !important;
+}
+.dt-modal-quick .dt-m-title-row {
+  order: -1; /* 日時の欄（開いたとき）より上 */
+}
+.dt-modal-quick .dt-m-title-row .dt-title-setting {
+  padding: 4px 0 10px;
+}
+.dt-modal-quick .dt-title-setting input.dt-title-input {
+  font-weight: 500;
+}
+.dt-modal-quick .dt-q-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin: auto 0 0 -8px !important; /* 左端のアイコンの図が文字の左端に揃うように */
+  width: calc(100% + 8px);
+  padding: 2px 0 10px;
+  background: var(--background-primary);
+}
+body.theme-dark .modal.dt-modal.dt-modal-quick .dt-q-bar {
+  background: var(--color-base-25, #2a2a2a);
+}
+.dt-modal-quick .dt-q-icon {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.dt-modal-quick .dt-q-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.dt-modal-quick .dt-q-bar button.dt-m-date-btn,
+.dt-modal-quick .dt-q-bar button.dt-m-project-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 6px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-small);
+  font-weight: 400;
+}
+.dt-modal-quick .dt-q-bar button.dt-m-date-btn.is-open {
+  background: var(--background-modifier-hover);
+}
+.dt-modal-quick .dt-q-bar .dt-m-date-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* プロジェクト: 並びのボタンはアイコンだけ（選ぶとアクセント色）。名前はタイトルの下の札に出す */
+.dt-modal-quick .dt-q-bar button.dt-m-project-btn {
+  flex: 0 0 auto;
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+  color: var(--text-normal);
+}
+.dt-modal-quick .dt-q-bar button.dt-m-project-btn.is-set {
+  color: var(--text-accent);
+}
+.dt-modal-quick .dt-q-bar .dt-m-project-text,
+.dt-modal-quick .dt-q-bar .dt-m-project-chevron {
+  display: none;
+}
+/* タイトルの下の札（タグ・プロジェクト）を横に並べる */
+.dt-modal-quick .dt-m-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 0 8px;
+}
+.dt-modal-quick .dt-m-tag-row:not(:has(.dt-m-tag-pill:not(.is-hidden))) {
+  padding: 0;
+}
+.dt-modal-quick button.dt-q-project-pill {
+  max-width: 100%;
+}
+.dt-modal-quick button.dt-q-project-pill .dt-q-icon svg {
+  width: 13px;
+  height: 13px;
+}
+.dt-modal-quick button.dt-q-project-pill .dt-m-tag-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dt-modal-quick .dt-q-bar button.dt-m-tool {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 38px;
+}
+.dt-modal-quick .dt-q-bar button.dt-m-top-cta {
+  flex: 0 0 auto;
+  margin-left: auto;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 17px;
+}
+
 /* ---------- 選択シート（モバイルのプロジェクト・誰の予定か） ---------- */
 .dt-choice-modal .dt-choice-search {
   width: 100%;
