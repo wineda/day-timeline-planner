@@ -202,10 +202,18 @@ export class TaskModal extends Modal {
   private refreshDuration: (() => void) | null = null;
   /** モバイル: キーボードの追従をやめる（閉じるときに呼ぶ） */
   private untrackKeyboard: (() => void) | null = null;
+  /**
+   * モバイルの追加時は「クイック追加」の形で出す（TickTick の追加シートと同じ。タイトル 1 行 + 下に日時・タグ・プロジェクト・⋯・追加）。
+   * 説明・ステップ・誰の予定か・チケットなどは ⋯ で全部の欄（従来の形）に広げてから入れる
+   */
+  private quick: boolean;
+  /** 全部の欄に広げた直後は、タイトルへ自動フォーカスしない（キーボードで欄が隠れるため） */
+  private skipAutoFocus = false;
 
   constructor(app: App, opts: TaskModalOptions) {
     super(app);
     this.opts = opts;
+    this.quick = Platform.isMobile && opts.mode === "create";
     this.done = opts.initial.done;
     this.reminder = opts.initial.reminder ?? null;
     this.result = opts.initial.result ?? "";
@@ -310,6 +318,7 @@ export class TaskModal extends Modal {
     let ownerHost!: HTMLElement;
     {
       this.modalEl.addClass("dt-modal-compact");
+      this.modalEl.toggleClass("dt-modal-quick", this.quick);
       if (mobile) {
         this.modalEl.addClass("dt-modal-mobile");
         this.containerEl.addClass("dt-modal-container-mobile"); // 暗幕とカードの位置の指定用（:has に頼らない）
@@ -453,7 +462,9 @@ export class TaskModal extends Modal {
         if (this.opts.dateField) {
           const d = this.parseDateText();
           if (d) set = true;
-          parts.push(d ? moment(d).format("M月D日(ddd)") : this.opts.dateField.allowEmpty ? "日付未定" : "日付を入力");
+          // クイック追加は幅が狭いので、今日・明日は短く書く
+          const near = d && this.quick ? ["今日", "明日"][moment(d).startOf("day").diff(moment().startOf("day"), "days")] : undefined;
+          parts.push(d ? near ?? moment(d).format("M月D日(ddd)") : this.opts.dateField.allowEmpty ? "日付未定" : "日付を入力");
         } else if (this.opts.dateLabel) {
           parts.push(this.opts.dateLabel);
           set = true;
@@ -466,10 +477,11 @@ export class TaskModal extends Modal {
         } else if (r.start === null) {
           parts.push("時刻なし");
         } else {
-          parts.push(`${minutesToHHMM(r.start)} - ${minutesToHHMM(r.end as number)}`);
+          const sep = this.quick ? "-" : " - "; // クイック追加は幅が狭いので詰める
+          parts.push(`${minutesToHHMM(r.start)}${sep}${minutesToHHMM(r.end as number)}`);
           set = true;
         }
-        schedText.setText(parts.join(", "));
+        schedText.setText(parts.join(this.quick ? " " : ", "));
         sched.toggleClass("is-error", error);
         sched.toggleClass("is-set", set);
       };
@@ -505,13 +517,13 @@ export class TaskModal extends Modal {
     const titleSetting = new Setting(titleHost).setName("タイトル");
     titleSetting.settingEl.addClass("dt-title-setting");
     titleSetting.addText((t) => {
-      t.setPlaceholder("タスクの名前")
+      t.setPlaceholder(this.quick ? "何をしますか？" : "タスクの名前")
         .setValue(this.title)
         .onChange((v) => (this.title = v));
       t.inputEl.addClass("dt-title-input");
       t.inputEl.addEventListener("keydown", onKey);
       // モバイルの編集時は自動フォーカスしない（開くたびにキーボードが出て内容が隠れるため）
-      if (!mobile || this.opts.mode === "create") {
+      if ((!mobile || this.opts.mode === "create") && !this.skipAutoFocus) {
         window.setTimeout(() => {
           t.inputEl.focus();
           t.inputEl.select();
@@ -902,6 +914,7 @@ export class TaskModal extends Modal {
       retroSetting.settingEl.addClass("dt-retro-setting");
       textarea(retroSetting.controlEl, "", 1, 100000, "", () => this.retrospective.replace(/ \/ /g, "\n"), (v) => (this.retrospective = v));
     }
+    if (this.quick) this.buildQuickBar(toolIcons.get("tag") ?? null);
     if (mobile) {
       // 保存の状態はツールバーの右端に小さく（失敗したときだけ見える）
       if (this.autosaveOn) this.autosaveStatusEl = toolbar.createDiv("dt-m-status");
@@ -942,6 +955,61 @@ export class TaskModal extends Modal {
     if (this.autosaveOn) this.saveOnClose();
     this.contentEl.empty();
     this.opts.onClose?.();
+  }
+
+  // ---------- クイック追加（モバイルの追加時） ----------
+
+  /**
+   * クイック追加の下の並び: 日時 → タグ → プロジェクト → ⋯（全部の欄）… 追加。
+   * 欄そのものは通常の構成で作ってあるので、使うボタンだけをここへ移し、残りは CSS で隠す
+   */
+  private buildQuickBar(tagTool: HTMLElement | null): void {
+    const { contentEl } = this;
+    const bar = contentEl.createDiv("dt-q-bar");
+    const withIcon = (el: HTMLElement | null, icon: string) => {
+      if (!el) return;
+      const span = createSpan("dt-q-icon");
+      setIcon(span, iconName(icon));
+      el.prepend(span);
+      bar.appendChild(el);
+    };
+    withIcon(contentEl.querySelector<HTMLElement>(".dt-m-date-btn"), "calendar");
+    if (tagTool) bar.appendChild(tagTool);
+    const projectBtn = contentEl.querySelector<HTMLElement>(".dt-m-project-btn");
+    withIcon(projectBtn, "folder");
+    const pills = contentEl.querySelector<HTMLElement>(".dt-m-tag-row");
+    if (projectBtn && pills) {
+      // 並びのボタンはアイコンだけにして、選んだプロジェクトの名前はタイトルの下の札で見せる（タグの札と同じ並び）
+      const pill = pills.createEl("button", { cls: ["dt-m-tag-pill", "dt-q-project-pill"], attr: { type: "button" } });
+      setIcon(pill.createSpan("dt-q-icon"), iconName("folder"));
+      const text = pill.createSpan("dt-m-tag-text");
+      pill.onclick = () => projectBtn.click();
+      const paintButton = this.onProjectChanged;
+      const paint = () => {
+        paintButton?.();
+        text.setText(this.project ? this.projectLabel(this.project) : "");
+        pill.toggleClass("is-hidden", !this.project);
+      };
+      this.onProjectChanged = paint;
+      paint();
+    }
+    const more = bar.createEl("button", { cls: "dt-m-tool", attr: { type: "button", "aria-label": "すべての欄を開く" } });
+    more.setAttr("title", "説明・ステップ・リマインドなど、すべての欄を開きます。");
+    setIcon(more, iconName("more-horizontal"));
+    more.onclick = () => this.expandFromQuick();
+    const cta = contentEl.querySelector<HTMLElement>(".dt-m-top-cta");
+    if (cta) bar.appendChild(cta);
+  }
+
+  /** クイック追加から全部の欄（従来の形）へ広げる。入力済みの内容はそのまま引き継ぐ */
+  private expandFromQuick(): void {
+    this.quick = false;
+    this.skipAutoFocus = true;
+    this.untrackKeyboard?.();
+    this.untrackKeyboard = null;
+    this.modalEl.removeClass("is-keyboard-focus");
+    this.contentEl.empty();
+    this.onOpen();
   }
 
   // ---------- 実績の注意（合計と、同じ日の他のタスクとの重複） ----------
