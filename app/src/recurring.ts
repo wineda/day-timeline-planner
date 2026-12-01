@@ -8,6 +8,9 @@
  *   { blockId: null, skipped }   … この日は入れない（取り消し）
  * ノートのタスクとの照合は blockId だけで行い、タイトルの一致では照合しない
  * （手書きの同名タスクを定期タスクと取り違えて書き換えたり消したりしないため）。
+ * 例外は「入れる前の確認」だけ: その日のノートに同じタイトル・同じ時刻のタスクが既にあれば、
+ * 新しく書かずにそのタスクを記録する（別の端末が先に書き込み、帳簿の同期が遅れたときの二重登録を防ぐ）。
+ * 帳簿は端末ごとの設定ファイルにあるので、同期で届いた帳簿とは mergeRecurringInstances で合わせる。
  * 一覧・状態の確認・個別詳細の編集は recurring-view.ts の管理画面で行う。
  */
 import { App, Modal, Notice, Setting } from "obsidian";
@@ -127,6 +130,37 @@ function restoreInstance(
   else clearInstance(s, key, ruleId);
 }
 
+/** 記録の強さ（反映済み・取り消し > 個別調整の予約だけ > 記録なし） */
+function instanceWeight(inst: RecurringInstance | undefined): number {
+  if (!inst) return 0;
+  if (inst.blockId || inst.skipped) return 2;
+  return 1;
+}
+
+/**
+ * 2 つの帳簿を合わせる（同期で届いた帳簿と、この端末の帳簿）。
+ * 同じ回に両方の記録があれば強い方を残し、同じ強さなら base を残す。
+ * base を書き換え、変わった回の数を返す
+ */
+export function mergeRecurringInstances(
+  base: Record<string, Record<string, RecurringInstance>>,
+  other: Record<string, Record<string, RecurringInstance>> | undefined | null
+): number {
+  if (!other || typeof other !== "object") return 0;
+  let changed = 0;
+  for (const [key, map] of Object.entries(other)) {
+    if (!map || typeof map !== "object") continue;
+    for (const [ruleId, inst] of Object.entries(map)) {
+      if (!inst || typeof inst !== "object") continue;
+      const mine = base[key]?.[ruleId];
+      if (mine ? instanceWeight(inst) <= instanceWeight(mine) : false) continue;
+      (base[key] ?? (base[key] = {}))[ruleId] = inst;
+      changed++;
+    }
+  }
+  return changed;
+}
+
 /**
  * 時刻欄の 2 つの入力を読む（ルールのフォームと管理画面の個別調整で共用）。
  * 両方空なら「時刻なし」。終了が開始より前なら翌日 0:00 までの範囲として補正する（endOfDayFix）
@@ -177,13 +211,24 @@ async function applyRecurringNow(plugin: DayTimelinePlugin, days: Date[], force:
   const today = startOfDay(new Date());
   const store = plugin.blockStore();
 
+  // 0. 別の端末が書いた帳簿が同期で届いていれば先に取り込む（古い帳簿のまま同じ回を入れないように）
+  await plugin.mergeRecurringLedgerFromDisk();
+
   // 1. 入れる回を決め、帳簿に先に記録して保存する。ノートに書く前に記録するので、
   //    途中で落ちても同じ回を二重に入れることはない（記録だけ残って書けなかった回は
   //    管理画面に「削除されています」と出て、「入れ直す」で回復できる）
   const planned: PlannedOccurrence[] = [];
+  let adopted = 0;
   for (const day of days) {
     if (day < today) continue;
     const key = dateKey(day);
+    // その日のノートにあるタスク（同じ回が別の端末で書き込み済みかの確認に使う）。読むのは必要になったときだけ
+    let dayTasks: Task[] | null = null;
+    const claimed = new Set(
+      Object.values(s.recurringInstances[key] ?? {})
+        .map((x) => x.blockId)
+        .filter((x): x is string => !!x)
+    );
     for (const rule of rules) {
       if (!rule.weekdays.includes(day.getDay())) continue;
       const inst = instanceOf(s, key, rule.id);
@@ -193,8 +238,28 @@ async function applyRecurringNow(plugin: DayTimelinePlugin, days: Date[], force:
       const start = ov && ov.start !== undefined ? ov.start : rule.start;
       const end = ov && ov.end !== undefined ? ov.end : rule.end;
       const details = ov?.details !== undefined ? ov.details : rule.details ?? "";
+      // 同じタイトル・同じ時刻のタスクがノートに既にあれば、書かずにそれを記録する
+      if (dayTasks === null) dayTasks = (await store.load(day)).tasks;
+      const existing = dayTasks.find(
+        (t) =>
+          !!t.blockId &&
+          !claimed.has(t.blockId) &&
+          t.title.trim() === rule.title.trim() &&
+          t.start === start &&
+          t.end === end
+      );
+      if (existing?.blockId) {
+        claimed.add(existing.blockId);
+        setInstance(s, key, rule.id, {
+          blockId: existing.blockId,
+          ...(ov && (ov.start !== undefined || ov.end !== undefined) ? { detached: true } : {}),
+        });
+        adopted++;
+        continue;
+      }
       const steps = buildRuleSteps(rule);
       const blockId = newBlockId();
+      claimed.add(blockId);
       planned.push({
         day,
         key,
@@ -218,7 +283,11 @@ async function applyRecurringNow(plugin: DayTimelinePlugin, days: Date[], force:
       });
     }
   }
-  if (!planned.length) return 0;
+  if (!planned.length) {
+    // 既存のタスクを記録しただけでも帳簿は保存しておく
+    if (adopted) await plugin.persistSettings();
+    return 0;
+  }
   pruneOld(s.recurringInstances, today);
   try {
     await plugin.persistSettings();

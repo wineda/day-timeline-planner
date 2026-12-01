@@ -9,6 +9,7 @@ import {
   dateFromKey,
   describeRule,
   instanceOf,
+  mergeRecurringInstances,
   occurrenceInfo,
   parseTimeRange,
   propagateRecurringUpdate,
@@ -33,6 +34,8 @@ type FakePlugin = DayTimelinePlugin & {
   vault: FakeVault;
   store: BlockTaskStore;
   persistFail: Error | null;
+  /** 同期で届いた（設定ファイル上の）帳簿 */
+  diskLedger: DayTimelineSettings["recurringInstances"] | null;
 };
 
 /** applyRecurring が使う分だけのプラグインの代わり（settings / blockStore / persistSettings） */
@@ -50,7 +53,11 @@ function makePlugin(rules: RecurringRule[]): FakePlugin {
     settings,
     store,
     persistFail: null as Error | null,
+    diskLedger: null as DayTimelineSettings["recurringInstances"] | null,
     blockStore: () => store,
+    async mergeRecurringLedgerFromDisk() {
+      mergeRecurringInstances(settings.recurringInstances, p.diskLedger);
+    },
     async persistSettings() {
       if (p.persistFail) throw p.persistFail;
       vault.ops.push("persist");
@@ -79,6 +86,31 @@ describe("applyRecurring: 実体化", () => {
     expect(counts.reduce((a, b) => a + b, 0)).toBe(1);
     expect(await applyRecurring(p, [today])).toBe(0);
     expect((await p.store.load(today)).tasks).toHaveLength(1);
+  });
+
+  it("別の端末が先に書き込んだ回（同じタイトル・時刻のタスクがある）は書かずに記録だけする", async () => {
+    const other = makePlugin([rule()]);
+    await applyRecurring(other, [today]);
+    const p = makePlugin([rule()]);
+    p.vault.files = other.vault.files; // ノートだけ同期され、帳簿はまだ届いていない
+    expect(await applyRecurring(p, [today])).toBe(0);
+    const tasks = (await p.store.load(today)).tasks;
+    expect(tasks).toHaveLength(1);
+    expect(instanceOf(p.settings, key, "r1")?.blockId).toBe(tasks[0].blockId);
+  });
+
+  it("同じタイトル・時刻のルールが 2 つあると、それぞれ 1 つずつ入る（既存のタスクを取り合わない）", async () => {
+    const p = makePlugin([rule(), rule({ id: "r2" })]);
+    expect(await applyRecurring(p, [today])).toBe(2);
+    expect(await applyRecurring(p, [today])).toBe(0);
+    expect((await p.store.load(today)).tasks).toHaveLength(2);
+  });
+
+  it("同期で届いた帳簿を先に取り込み、相手が入れた回は入れない", async () => {
+    const p = makePlugin([rule()]);
+    p.diskLedger = { [key]: { r1: { blockId: "dtp-other" } } };
+    expect(await applyRecurring(p, [today])).toBe(0);
+    expect(instanceOf(p.settings, key, "r1")?.blockId).toBe("dtp-other");
   });
 
   it("今日より前の日と、曜日の合わない日には入れない", async () => {
@@ -138,10 +170,18 @@ describe("applyRecurring: 実体化", () => {
 });
 
 describe("照合は blockId だけ", () => {
-  it("手書きの同名タスクがあっても「未反映」のまま（入れると 2 件になる）", async () => {
+  it("手書きの同名タスクがあっても「未反映」のまま。入れるときは同じ時刻のものを重ねずに記録する", async () => {
     const p = makePlugin([rule()]);
     await p.store.create(today, { title: "朝会", start: 540, end: 570, done: false });
     expect((await occurrenceInfo(p, rule(), today)).kind).toBe("pending");
+    expect(await applyRecurring(p, [today])).toBe(0);
+    expect((await p.store.load(today)).tasks).toHaveLength(1);
+    expect((await occurrenceInfo(p, rule(), today)).kind).toBe("applied");
+  });
+
+  it("同名でも時刻が違う手書きタスクは別物として、定期タスクを入れる", async () => {
+    const p = makePlugin([rule()]);
+    await p.store.create(today, { title: "朝会", start: 600, end: 630, done: false });
     expect(await applyRecurring(p, [today])).toBe(1);
     expect((await p.store.load(today)).tasks).toHaveLength(2);
   });
@@ -226,5 +266,29 @@ describe("純関数", () => {
     expect(stepsMatchRule([], rule())).toBe(true);
     expect(dateFromKey("2026-09-25")?.getTime()).toBe(new Date(2026, 8, 25).getTime());
     expect(dateFromKey("broken")).toBeNull();
+  });
+});
+
+describe("mergeRecurringInstances: 端末ごとの帳簿を合わせる", () => {
+  it("記録の無い回は相手の記録で埋め、反映済み・取り消しは個別調整の予約より強い", () => {
+    const base: DayTimelineSettings["recurringInstances"] = {
+      "2026-12-07": { a: { blockId: "dtp-mine" }, b: { blockId: null, override: { start: 600 } } },
+    };
+    const n = mergeRecurringInstances(base, {
+      "2026-12-07": { a: { blockId: "dtp-theirs" }, b: { blockId: "dtp-b" }, c: { blockId: null, skipped: true } },
+      "2026-12-08": { a: { blockId: "dtp-x" } },
+    });
+    expect(n).toBe(3);
+    expect(base["2026-12-07"]).toEqual({
+      a: { blockId: "dtp-mine" }, // 同じ強さなら手元を残す
+      b: { blockId: "dtp-b" },
+      c: { blockId: null, skipped: true },
+    });
+    expect(base["2026-12-08"]).toEqual({ a: { blockId: "dtp-x" } });
+  });
+
+  it("相手が無ければ何もしない", () => {
+    const base = {};
+    expect(mergeRecurringInstances(base, null)).toBe(0);
   });
 });
