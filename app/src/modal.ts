@@ -1006,6 +1006,16 @@ export class TaskModal extends Modal {
     }
   }
 
+  /**
+   * 閉じるときは、本体の閉じるアニメーションを待たずにその場で見えなくする。
+   * モバイルではカードの位置を固定している（transform を止めている）ため、本体の閉じる動きが見えず、
+   * 外側をタップしてからカードが止まったまましばらく残って見えていた
+   */
+  close(): void {
+    if (this.containerEl.hasClass("dt-modal-container-mobile")) this.containerEl.addClass("dt-modal-closing");
+    super.close();
+  }
+
   onClose(): void {
     this.untrackKeyboard?.();
     this.untrackKeyboard = null;
