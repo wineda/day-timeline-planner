@@ -1715,8 +1715,12 @@ export function renderTagChips(
     paint();
     onChange?.(selected);
   };
+  // 札の中身は「色の点 + 記号（# か /）+ 名前」。スマホでは TickTick と同じく記号を隠し、灰色の札に色の点で見せる（styles.css）
   const mkChip = (host: HTMLElement, c: TagColor, label: string) => {
-    const chip = host.createEl("button", { cls: "dt-tag-chip", text: label, attr: { type: "button" } });
+    const chip = host.createEl("button", { cls: "dt-tag-chip", attr: { type: "button", "aria-label": label } });
+    chip.createSpan("dt-tag-chip-dot");
+    chip.createSpan({ cls: "dt-tag-chip-mark", text: label.charAt(0) });
+    chip.createSpan({ cls: "dt-tag-chip-name", text: label.slice(1) });
     chip.style.setProperty("--dt-chip-color", c.color);
     chip.style.setProperty("--dt-chip-fg", contrastTextColor(c.color) || "#fff");
     if (c.hint) chip.setAttr("title", c.hint);

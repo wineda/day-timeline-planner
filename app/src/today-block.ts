@@ -119,12 +119,16 @@ export class TodayTasksBlock extends MarkdownRenderChild {
       });
       if (isNow) line.createSpan({ cls: "dtp-today-now", text: "● 今" });
       for (const tag of task.tags) {
-        const chip = line.createSpan({ cls: "dtp-today-tag", text: tag });
+        // 色は CSS 変数で渡す。PC は札を塗り、スマホは TickTick と同じく灰色の札 + 色の点（styles.css）
+        const chip = line.createSpan({ cls: "dtp-today-tag" });
+        chip.createSpan("dtp-today-tag-dot");
+        chip.createSpan({ cls: "dtp-today-tag-name", text: tag });
         const color = colorForTags([tag], this.plugin.settings.tagColors);
         if (color) {
-          chip.style.backgroundColor = color;
+          chip.addClass("has-color");
+          chip.style.setProperty("--dtp-tag-color", color);
           const fg = contrastTextColor(color);
-          if (fg) chip.style.color = fg;
+          if (fg) chip.style.setProperty("--dtp-tag-fg", fg);
         }
       }
       if (task.start !== null) line.createSpan({ cls: "dtp-today-time", text: minutesToHHMM(task.start) });
