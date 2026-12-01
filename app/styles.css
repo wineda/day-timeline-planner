@@ -1802,6 +1802,12 @@ body.is-mobile .modal-container:has(.dt-modal-compact) .modal-bg {
   background-color: #000;
   opacity: 0.6 !important;
 }
+/* 閉じた瞬間に消す（本体の閉じるアニメーションの間、カードと暗幕が残って見えないように。modal.ts の close()） */
+body.is-mobile .modal-container.dt-modal-closing {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
 /* 幅と位置は本体に任せず固定する。本体は中身がスクロールする高さになるとモーダルのレイアウトを
    切り替える（左右に本体の余白が付き、幅が内容で決まる）ため、内容の長さで幅が変わっていた */
 body.is-mobile .dt-modal-container-mobile {
