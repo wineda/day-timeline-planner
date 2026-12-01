@@ -2737,6 +2737,38 @@ body.theme-dark .modal.dt-modal.dt-modal-quick .dt-q-bar {
   color: var(--dt-chip-fg, var(--text-on-accent));
   box-shadow: none;
 }
+.dt-tag-chip-dot {
+  display: none;
+}
+/* スマホ: TickTick と同じく、灰色の丸い札に「色の点 + タグ名」（# は出さない）。
+   選んだ札はタグの色を薄く敷き、枠をタグの色にする */
+body.is-mobile button.dt-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  box-shadow: none;
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+body.is-mobile .dt-tag-chip .dt-tag-chip-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--dt-chip-color, var(--text-faint));
+}
+body.is-mobile .dt-tag-chip .dt-tag-chip-mark {
+  display: none;
+}
+body.is-mobile button.dt-tag-chip.is-selected {
+  background: color-mix(in srgb, var(--dt-chip-color, var(--interactive-accent)) 22%, transparent);
+  border-color: var(--dt-chip-color, var(--interactive-accent));
+  color: var(--text-normal);
+  font-weight: var(--font-semibold, 600);
+}
 /* スマホでは Obsidian がダイアログ内のボタンを幅100%に広げるため、
    タグが1行1個の縦積みになって選択エリアが縦に長すぎた。
    チップは文字幅のまま横に並べて折り返す（タップの的として高さは少し確保する）。
@@ -2755,7 +2787,7 @@ body.theme-dark .modal.dt-modal.dt-modal-quick .dt-q-bar {
   display: inline-flex;
   align-items: center;
   min-height: 0;
-  padding: 5px 12px 5px 14px;
+  padding: 5px 12px 5px 10px;
 }
 /* ステップ */
 .dt-steps {
@@ -4046,6 +4078,31 @@ a.dtp-today-name:hover {
   background: var(--background-modifier-border);
   color: var(--text-muted);
   white-space: nowrap;
+}
+.dtp-today-tag.has-color {
+  background: var(--dtp-tag-color);
+  color: var(--dtp-tag-fg, var(--text-normal));
+}
+.dtp-today-tag-dot {
+  display: none;
+}
+/* スマホ: TickTick と同じく、灰色の丸い札に「色の点 + タグ名」 */
+body.is-mobile .dtp-today-tag,
+body.is-mobile .dtp-today-tag.has-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 1px 7px;
+  background: var(--background-modifier-hover);
+  color: var(--text-muted);
+}
+body.is-mobile .dtp-today-tag.has-color .dtp-today-tag-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--dtp-tag-color);
 }
 
 .dtp-today-time {

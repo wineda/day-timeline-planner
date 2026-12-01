@@ -1,6 +1,6 @@
 ---
 format_version: "3.1"
-plugin_version: "3.5.2"
+plugin_version: "3.6.1"
 generated_by: Day Timeline Planner
 ---
 
