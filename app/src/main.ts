@@ -7,7 +7,7 @@ import {
   migrateSettings,
 } from "./settings";
 import { BlockTaskStore, INBOX_DATE, InboxStore, MemberStore, migrateNote } from "./store";
-import { RecurringModal } from "./recurring";
+import { mergeRecurringInstances, RecurringModal } from "./recurring";
 import { RecurringManagerView, VIEW_TYPE_RECURRING } from "./recurring-view";
 import { TaskModal } from "./modal";
 import { ReminderService, requestNotificationPermission } from "./notify";
@@ -514,6 +514,35 @@ export default class DayTimelinePlugin extends Plugin {
     this.settings = migrateSettings(loaded ?? {});
     // 旧版から移行したときは、移行後の値を書き戻しておく
     if (loaded && before !== this.settings.settingsVersion) await this.saveData(this.settings);
+  }
+
+  /**
+   * 設定ファイルが外部（同期）で書き換えられたとき（Obsidian 1.5.7 以降が呼ぶ）。
+   * 読み直して、定期タスクの帳簿だけはこの端末の記録と合わせる（片方の記録が消えて同じ回を二重に入れないように）
+   */
+  async onExternalSettingsChange(): Promise<void> {
+    const loaded = (await this.loadData()) as Partial<DayTimelineSettings> | null;
+    if (!loaded) return;
+    const local = this.settings.recurringInstances;
+    const next = migrateSettings(loaded);
+    const changed = mergeRecurringInstances(next.recurringInstances, local) > 0;
+    this.settings = next;
+    // こちらにしか無い記録があれば書き戻す（相手の端末にも届くように）
+    if (changed) await this.saveData(this.settings);
+    this.createStore();
+    for (const v of this.timelineViews()) v.rebuild();
+  }
+
+  /** 設定ファイルにある定期タスクの帳簿を、メモリ上の帳簿に取り込む（同期の通知が来ていない場合の保険） */
+  async mergeRecurringLedgerFromDisk(): Promise<void> {
+    try {
+      const loaded = (await this.loadData()) as Partial<DayTimelineSettings> | null;
+      if (!loaded) return;
+      const disk = migrateSettings(loaded).recurringInstances;
+      mergeRecurringInstances(this.settings.recurringInstances, disk);
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   /** 設定を保存するだけ（ビューは作り直さない）。ビュー側の表示切替などに使う */
